@@ -58,9 +58,9 @@ def plugins_status():
     config = load_config()
     screenshot_cfg = config.get("screenshot", {}) or {}
     voice_cfg = config.get("voice", {}) or {}
-    vision_status = llm_client.service_status("vision", config)
-    stt_status = llm_client.service_status("stt", config)
-    polish_status = llm_client.service_status("polish", config)
+    vision_status = llm_client.pool_status("vision", config)
+    stt_status = llm_client.pool_status("stt", config)
+    fast_text_status = llm_client.pool_status("fast_text", config)
     return {
         "screenshot": {
             "enabled": bool(screenshot_cfg.get("enabled", True)),
@@ -83,6 +83,6 @@ def plugins_status():
             "polish_enabled": bool(voice_cfg.get("polish_enabled", True)),
             "default_style": str(voice_cfg.get("default_style", "clean")),
             "stt_configured": stt_status["configured"],
-            "polish_configured": polish_status["configured"],
+            "polish_configured": fast_text_status["configured"],
         },
     }

@@ -130,6 +130,28 @@ export interface LaunchResult {
 
 export type ScreenshotMode = "auto" | "ocr" | "table" | "explain_zh";
 
+export interface LLMPoolEndpointStatus {
+  name: string;
+  base_url: string;
+  model: string;
+  timeout_s: number;
+  configured: boolean;
+  api_key_configured: boolean;
+  extra_params: Record<string, unknown>;
+  cooling_down: boolean;
+  cooldown_remaining_s: number;
+}
+
+export interface LLMPoolInfo {
+  name: string;
+  strategy: string;
+  cooldown_s: number;
+  strip_think_tags: boolean;
+  endpoint_count: number;
+  configured_count: number;
+  endpoints: LLMPoolEndpointStatus[];
+}
+
 export interface LLMServiceStatus {
   configured: boolean;
   api_key_configured: boolean;
@@ -137,6 +159,7 @@ export interface LLMServiceStatus {
   model: string;
   timeout_s: number;
   proxy_enabled: boolean;
+  pool?: LLMPoolInfo;
 }
 
 export interface ScreenshotPluginStatus {

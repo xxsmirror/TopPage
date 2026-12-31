@@ -187,8 +187,8 @@ export default function ScreenshotControl({
 
           {!visionReady ? (
             <p className="mt-2 text-[10px] leading-snug text-muted">
-              请在 config.yaml 的 llm.vision 填写 base_url / api_key / model（api_key 支持{" "}
-              {"${ENV_VAR}"} 环境变量引用）。
+              请在 config.yaml 的 llm.pools.vision.endpoints 配置节点（base_url / api_key /
+              model，api_key 支持 {"${ENV_VAR}"} 环境变量引用）。
             </p>
           ) : null}
 

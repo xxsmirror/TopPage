@@ -62,19 +62,50 @@ voice:
 
 # 外部模型统一配置（OpenAI 兼容 HTTP 协议，api_key 支持 ${ENV_VAR} 环境变量引用）
 llm:
-  proxy: ""                        # 可选，如 "http://127.0.0.1:7897"，留空则直连
-  vision:
-    base_url: "https://api.example.com/v1"
-    api_key: ""                    # 支持填环境变量名如 "${TOPPAGE_VISION_KEY}"
-    model: "vision-model-name"
-    timeout_s: 30
-  stt:
-    base_url: "https://api.example.com/v1"
-    api_key: ""
-    model: "whisper-large-v3-turbo"
-    timeout_s: 20
-  polish:
-    base_url: "https://api.example.com/v1"
-    api_key: ""
-    model: "fast-text-model"
-    timeout_s: 15
+  proxy: ""                        # 全局可选代理，如 "http://127.0.0.1:7897"，留空则直连
+  pools:
+    fast_text:                     # 供 Slice 6 洗稿 & 三期极速搜索（强制低延迟、关思考）
+      strategy: "round_robin"      # round_robin | fallback
+      cooldown_s: 60
+      strip_think_tags: true       # 出口强制剥离 <think>...</think>
+      endpoints:
+        - name: "free-node-1"
+          base_url: "https://api.example1.com/v1"
+          api_key: "${FREE_KEY_1}"
+          model: "fast-model-a"
+          timeout_s: 12
+          extra_params:
+            enable_thinking: false
+        - name: "free-node-2"
+          base_url: "https://api.example2.com/v1"
+          api_key: "${FREE_KEY_2}"
+          model: "fast-model-b"
+          timeout_s: 12
+          extra_params:
+            reasoning_effort: "none"
+        # 未来切 Mimir 时，把上面删掉，只留下面这一条即可退化为单节点直连：
+        # - name: "mimir-gateway"
+        #   base_url: "http://127.0.0.1:<mimir_port>/v1"
+        #   api_key: "${MIMIR_KEY}"
+        #   model: "fast-text-alias"
+        #   timeout_s: 15
+    vision:
+      strategy: "fallback"
+      cooldown_s: 60
+      strip_think_tags: true
+      endpoints:
+        - name: "vision-1"
+          base_url: "https://api.example.com/v1"
+          api_key: "${VISION_KEY}"
+          model: "vision-model"
+          timeout_s: 30
+          extra_params: {}
+    stt:
+      strategy: "fallback"
+      cooldown_s: 60
+      endpoints:
+        - name: "stt-1"
+          base_url: "https://api.example.com/v1"
+          api_key: "${STT_KEY}"
+          model: "whisper-large-v3-turbo"
+          timeout_s: 20

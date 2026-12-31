@@ -16,8 +16,10 @@ from backend.routers import plugins as plugins_router
 @pytest.fixture(autouse=True)
 def reset_screenshot_mode():
     screenshot._current_mode = None
+    llm_client.reset_pool_state()
     yield
     screenshot._current_mode = None
+    llm_client.reset_pool_state()
 
 
 def make_vision_config(
@@ -28,23 +30,51 @@ def make_vision_config(
     return {
         "llm": {
             "proxy": proxy,
-            "vision": {
-                "base_url": "https://vision.test/v1",
-                "api_key": api_key,
-                "model": "vision-test",
-                "timeout_s": 5,
-            },
-            "stt": {
-                "base_url": "https://stt.test/v1",
-                "api_key": "",
-                "model": "whisper-test",
-                "timeout_s": 5,
-            },
-            "polish": {
-                "base_url": "https://polish.test/v1",
-                "api_key": "",
-                "model": "polish-test",
-                "timeout_s": 5,
+            "pools": {
+                "fast_text": {
+                    "strategy": "fallback",
+                    "cooldown_s": 60,
+                    "strip_think_tags": True,
+                    "endpoints": [
+                        {
+                            "name": "fast-1",
+                            "base_url": "https://fast.test/v1",
+                            "api_key": "",
+                            "model": "fast-test",
+                            "timeout_s": 5,
+                            "extra_params": {},
+                        }
+                    ],
+                },
+                "vision": {
+                    "strategy": "fallback",
+                    "cooldown_s": 60,
+                    "strip_think_tags": True,
+                    "endpoints": [
+                        {
+                            "name": "vision-1",
+                            "base_url": "https://vision.test/v1",
+                            "api_key": api_key,
+                            "model": "vision-test",
+                            "timeout_s": 5,
+                            "extra_params": {},
+                        }
+                    ],
+                },
+                "stt": {
+                    "strategy": "fallback",
+                    "cooldown_s": 60,
+                    "strip_think_tags": False,
+                    "endpoints": [
+                        {
+                            "name": "stt-1",
+                            "base_url": "https://stt.test/v1",
+                            "api_key": "",
+                            "model": "whisper-test",
+                            "timeout_s": 5,
+                        }
+                    ],
+                },
             },
         },
         "screenshot": {
@@ -69,22 +99,34 @@ def test_config_contains_slice5_sections():
     assert cfg["screenshot"]["default_mode"] == "auto"
     llm_cfg = cfg["llm"]
     assert "proxy" in llm_cfg
-    for service in ("vision", "stt", "polish"):
-        assert {"base_url", "api_key", "model", "timeout_s"} <= set(llm_cfg[service])
+    pools = llm_cfg["pools"]
+    for pool_name in ("fast_text", "vision", "stt"):
+        pool = pools[pool_name]
+        assert {"strategy", "cooldown_s", "endpoints"} <= set(pool)
+        assert pool["strategy"] in ("round_robin", "fallback")
+        assert pool["endpoints"]
+        for endpoint in pool["endpoints"]:
+            assert {"base_url", "api_key", "model", "timeout_s"} <= set(endpoint)
+    assert pools["fast_text"]["strategy"] == "round_robin"
+    assert pools["fast_text"]["strip_think_tags"] is True
+    assert pools["vision"]["strip_think_tags"] is True
+    assert len(pools["fast_text"]["endpoints"]) >= 2
 
 
 def test_llm_client_resolves_env_and_redacts_key(monkeypatch):
     monkeypatch.setenv("TOPPAGE_TEST_VISION_KEY", "secret-key-xyz")
     cfg = make_vision_config(api_key="${TOPPAGE_TEST_VISION_KEY}")
 
-    resolved = llm_client.get_service_config("vision", cfg)
-    assert resolved["api_key"] == "secret-key-xyz"
+    resolved = llm_client.get_pool_config("vision", cfg)
+    assert resolved["configured_endpoints"][0]["api_key"] == "secret-key-xyz"
     assert resolved["configured"] is True
 
-    status = llm_client.service_status("vision", cfg)
+    status = llm_client.pool_status("vision", cfg)
     assert status["api_key_configured"] is True
     assert status["configured"] is True
     assert "api_key" not in status
+    assert status["pool"]["strategy"] == "fallback"
+    assert status["pool"]["endpoints"][0]["api_key_configured"] is True
     assert "secret-key-xyz" not in json.dumps(status)
 
 
@@ -92,10 +134,10 @@ def test_llm_client_missing_api_key_raises_readable_error(monkeypatch):
     monkeypatch.delenv("TOPPAGE_MISSING_KEY", raising=False)
     cfg = make_vision_config(api_key="${TOPPAGE_MISSING_KEY}")
     with pytest.raises(llm_client.LLMConfigError) as exc_info:
-        llm_client.ensure_service_ready("vision", cfg)
+        llm_client.ensure_pool_ready("vision", cfg)
     message = str(exc_info.value)
     assert "API Key" in message
-    assert "llm.vision" in message
+    assert "llm.pools.vision.endpoints" in message
 
 
 def test_clean_output_strips_outer_code_fence():
@@ -217,6 +259,7 @@ def test_vision_timeout_and_http_error_are_readable():
     finally:
         timeout_client.close()
     assert "超时" in str(exc_info.value)
+    llm_client.reset_pool_state()
 
     def unauthorized_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": {"message": "bad key"}})
@@ -252,7 +295,7 @@ def test_trigger_endpoint_missing_api_key_returns_graceful_400(client, monkeypat
     assert response.status_code == 400
     detail = response.json()["detail"]
     assert "API Key" in detail
-    assert "llm.vision" in detail
+    assert "llm.pools.vision.endpoints" in detail
 
     invalid = client.post(
         "/api/plugins/screenshot/trigger",
@@ -376,11 +419,13 @@ def test_plugins_status_and_mode_switch(client):
     assert shot["vision_configured"] is False
     assert shot["vision"]["api_key_configured"] is False
     assert "api_key" not in shot["vision"]
+    assert shot["vision"]["pool"]["strategy"] == "fallback"
+    assert shot["vision"]["pool"]["endpoints"]
 
     voice = data["voice"]
     assert voice["hotkey_record"] == "alt+r"
-    assert "stt_configured" in voice
-    assert "polish_configured" in voice
+    assert voice["stt_configured"] is False
+    assert voice["polish_configured"] is False
 
     switched = client.post(
         "/api/plugins/screenshot/config",

@@ -395,7 +395,7 @@ def process_image(
     """把已裁剪的截图交给视觉模型，清理结果并写回剪贴板、归档入库。"""
     cfg = config if config is not None else load_config()
     resolved_mode = normalize_mode(mode, cfg)
-    llm_client.ensure_service_ready("vision", cfg)
+    llm_client.ensure_pool_ready("vision", cfg)
 
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
@@ -462,8 +462,8 @@ def capture_and_recognize(
     resolved_mode = (
         set_current_mode(mode, cfg) if mode is not None else get_current_mode(cfg)
     )
-    # 先校验模型配置，避免用户辛苦框选完才提示缺少 API Key
-    llm_client.ensure_service_ready("vision", cfg)
+    # 先校验视觉能力池配置，避免用户辛苦框选完才提示缺少 API Key
+    llm_client.ensure_pool_ready("vision", cfg)
 
     _notify(on_status, "capturing", "请拖拽框选要识别的区域")
     image = capture_region()
