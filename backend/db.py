@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from .config import get_database_path
@@ -71,33 +73,73 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
 
 
 def connect(db_path: Path | None = None) -> sqlite3.Connection:
-    path = db_path or get_database_path()
+    path = Path(db_path) if db_path is not None else get_database_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
-def init_db(db_path: Path | None = None) -> None:
+@contextmanager
+def session(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
     conn = connect(db_path)
     try:
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.executescript(SCHEMA_SQL)
-        conn.commit()
+        yield conn
     finally:
         conn.close()
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def init_db(db_path: Path | None = None) -> None:
+    with session(db_path) as conn:
+        conn.executescript(SCHEMA_SQL)
+        conn.commit()
 
 
 def check_db(db_path: Path | None = None) -> bool:
     try:
-        conn = connect(db_path)
-    except sqlite3.Error:
-        return False
-    try:
-        conn.execute("SELECT 1").fetchone()
+        with session(db_path) as conn:
+            conn.execute("SELECT 1").fetchone()
         return True
     except sqlite3.Error:
         return False
-    finally:
-        conn.close()
+
+
+def upsert_fts(
+    conn: sqlite3.Connection,
+    entity_type: str,
+    entity_id: int | str,
+    title: str,
+    body: str,
+) -> None:
+    eid = str(entity_id)
+    conn.execute(
+        "DELETE FROM search_fts WHERE entity_type = ? AND entity_id = ?",
+        (entity_type, eid),
+    )
+    conn.execute(
+        "INSERT INTO search_fts (entity_type, entity_id, title, body) VALUES (?, ?, ?, ?)",
+        (entity_type, eid, title or "", body or ""),
+    )
+
+
+def delete_fts(
+    conn: sqlite3.Connection,
+    entity_type: str,
+    entity_id: int | str,
+) -> None:
+    conn.execute(
+        "DELETE FROM search_fts WHERE entity_type = ? AND entity_id = ?",
+        (entity_type, str(entity_id)),
+    )

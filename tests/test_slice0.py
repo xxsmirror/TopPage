@@ -9,13 +9,6 @@ from backend import db
 from backend.app import app
 
 
-@pytest.fixture()
-def isolated_db(tmp_path, monkeypatch):
-    db_path = tmp_path / "toppage_test.db"
-    monkeypatch.setattr(db, "get_database_path", lambda: db_path)
-    return db_path
-
-
 def test_health_endpoint(isolated_db):
     with TestClient(app) as client:
         response = client.get("/api/health")
