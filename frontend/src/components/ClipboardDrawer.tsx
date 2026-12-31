@@ -91,7 +91,7 @@ export default function ClipboardDrawer({
     setCapturing(true);
     try {
       if (!navigator.clipboard?.readText) {
-        onFeedback("当前环境不支持读取剪贴板，请直接复制后等待后台守护收录");
+        onFeedback("当前环境不支持读取剪贴板，请直接复制后等待自动记录");
         return;
       }
       const text = await navigator.clipboard.readText();
@@ -105,8 +105,8 @@ export default function ClipboardDrawer({
         result.deduplicated
           ? "该内容已在剪贴板历史中，已置顶"
           : result.cleaned
-            ? "已收录剪贴板，并按规则完成清洗"
-            : "已收录剪贴板内容",
+            ? "已记录剪贴板，并按规则完成清洗"
+            : "已记录剪贴板内容",
       );
     } catch (error) {
       onFeedback(errorMessage(error));
@@ -184,14 +184,6 @@ export default function ClipboardDrawer({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={loading}
-              onClick={() => void reload()}
-              className="rounded border border-line bg-card px-2 py-1 text-[11px] text-muted hover:border-accent hover:text-ink disabled:opacity-50"
-            >
-              {loading ? "刷新中…" : "刷新"}
-            </button>
-            <button
-              type="button"
               onClick={onClose}
               className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent"
             >
@@ -209,7 +201,7 @@ export default function ClipboardDrawer({
                   : "border-line text-muted"
               }`}
             >
-              {status?.watcher_running ? "守护运行中" : "守护未启动"}
+              {status?.watcher_running ? "自动记录中" : "自动记录未开启"}
             </span>
             <span>热键 {status?.hotkey_clean_paste ?? "alt+shift+v"}</span>
             <span>上限 {status?.max_history ?? 500}</span>
@@ -221,7 +213,7 @@ export default function ClipboardDrawer({
               onClick={() => void handleCapture()}
               className="rounded border border-accent bg-accent px-2 py-1 text-[11px] font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {capturing ? "收录中…" : "收录剪贴板"}
+              {capturing ? "读取中…" : "记录剪贴板"}
             </button>
             <button
               type="button"
@@ -239,7 +231,7 @@ export default function ClipboardDrawer({
             <p className="rounded border border-dashed border-line bg-card px-3 py-6 text-center text-xs text-muted">
               {loading
                 ? "载入中…"
-                : "暂无剪贴板历史，复制任意文本后将由后台守护自动入库"}
+                : "暂无剪贴板历史，复制任意文本后会自动记录"}
             </p>
           ) : (
             <ul className="space-y-2.5">

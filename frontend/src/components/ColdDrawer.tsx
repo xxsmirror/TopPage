@@ -8,7 +8,6 @@ import {
   fetchProjects,
   launchProject,
   openKnowledgeDoc,
-  scanKnowledge,
   updateProject,
 } from "../api";
 import type { CondaEnv, KnowledgeDoc, LaunchAction, Project } from "../types";
@@ -106,7 +105,7 @@ function ColdProjectRow({
       onFeedback(
         action === "start_cmd"
           ? `已启动「${project.name}」`
-          : `已为「${project.name}」拉起终端`,
+          : `已为「${project.name}」打开终端`,
       );
     } catch (error) {
       onFeedback(errorMessage(error));
@@ -145,7 +144,7 @@ function ColdProjectRow({
             onClick={() => void handleLaunch("terminal")}
             className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {launching === "terminal" ? "拉起中…" : "终端"}
+            {launching === "terminal" ? "打开中…" : "终端"}
           </button>
           <button
             type="button"
@@ -173,7 +172,7 @@ function ColdProjectRow({
 
       <div className="mt-2.5 grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-[10px] text-muted">
-          conda_env
+          Conda 环境
           <input
             value={condaEnv}
             onChange={(event) => setCondaEnv(event.target.value)}
@@ -182,7 +181,7 @@ function ColdProjectRow({
           />
         </label>
         <label className="flex flex-col gap-1 text-[10px] text-muted">
-          port
+          端口
           <input
             value={port}
             onChange={(event) => setPort(event.target.value)}
@@ -192,7 +191,7 @@ function ColdProjectRow({
           />
         </label>
         <label className="col-span-2 flex flex-col gap-1 text-[10px] text-muted">
-          start_cmd
+          启动命令
           <input
             value={startCmd}
             onChange={(event) => setStartCmd(event.target.value)}
@@ -231,7 +230,6 @@ export default function ColdDrawer({
   const [condaEnvs, setCondaEnvs] = useState<CondaEnv[]>([]);
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDoc[]>([]);
   const [docTypeFilter, setDocTypeFilter] = useState<"" | "local_doc" | "web_report">("");
-  const [scanningKnowledge, setScanningKnowledge] = useState(false);
   const [knowledgeBusyId, setKnowledgeBusyId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [copiedEnv, setCopiedEnv] = useState<string | null>(null);
@@ -278,21 +276,6 @@ export default function ColdDrawer({
     }
   };
 
-  const handleScanKnowledge = async () => {
-    setScanningKnowledge(true);
-    try {
-      const stats = await scanKnowledge();
-      await reload();
-      onFeedback(
-        `知识库扫描完成：新增 ${stats.added} · 更新 ${stats.updated} · 跳过 ${stats.skipped} · 清理 ${stats.removed} · 分块 ${stats.chunks_indexed}（${Math.round(stats.duration_ms)}ms）`,
-      );
-    } catch (error) {
-      onFeedback(errorMessage(error));
-    } finally {
-      setScanningKnowledge(false);
-    }
-  };
-
   const handleOpenDoc = async (doc: KnowledgeDoc) => {
     try {
       await openKnowledgeDoc(doc.id);
@@ -327,27 +310,17 @@ export default function ColdDrawer({
         <div className="flex shrink-0 items-center justify-between border-b border-line bg-card px-4 py-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
-              Cold Store / Knowledge / Pipeline
+              Management Drawer
             </p>
-            <h2 className="text-sm font-semibold text-ink">冷库 · 知识库 · 输入管道</h2>
+            <h2 className="text-sm font-semibold text-ink">管理抽屉</h2>
           </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => void reload()}
-              className="rounded border border-line bg-card px-2 py-1 text-[11px] text-muted hover:border-accent hover:text-ink disabled:opacity-50"
-            >
-              {loading ? "刷新中…" : "刷新"}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent"
-            >
-              关闭
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent"
+          >
+            关闭
+          </button>
         </div>
 
         <div className="flex shrink-0 border-b border-line bg-card px-4">
@@ -360,7 +333,7 @@ export default function ColdDrawer({
                 : "border-transparent text-muted hover:text-ink"
             }`}
           >
-            后台项目 <span className="font-mono text-[10px]">{coldProjects.length}</span>
+            冷库项目 <span className="font-mono text-[10px]">{coldProjects.length}</span>
           </button>
           <button
             type="button"
@@ -371,7 +344,7 @@ export default function ColdDrawer({
                 : "border-transparent text-muted hover:text-ink"
             }`}
           >
-            Conda 环境{" "}
+            Conda 雷达{" "}
             <span className="font-mono text-[10px]">
               {condaEnvs.length}
               {orphanCount > 0 ? ` · 未绑定 ${orphanCount}` : ""}
@@ -386,7 +359,7 @@ export default function ColdDrawer({
                 : "border-transparent text-muted hover:text-ink"
             }`}
           >
-            知识库 <span className="font-mono text-[10px]">{knowledgeDocs.length}</span>
+            知识库文档 <span className="font-mono text-[10px]">{knowledgeDocs.length}</span>
           </button>
           <button
             type="button"
@@ -397,7 +370,7 @@ export default function ColdDrawer({
                 : "border-transparent text-muted hover:text-ink"
             }`}
           >
-            输入管道
+            输入管道设置
           </button>
         </div>
 
@@ -405,7 +378,7 @@ export default function ColdDrawer({
           {tab === "projects" ? (
             coldProjects.length === 0 ? (
               <p className="rounded border border-dashed border-line bg-card px-3 py-6 text-center text-xs text-muted">
-                {loading ? "载入中…" : "暂无后台项目，可点击顶部「刷新」发现项目"}
+                {loading ? "载入中…" : "暂无冷库项目，点击顶部「同步」即可发现项目"}
               </p>
             ) : (
               <ul className="space-y-2.5">
@@ -423,7 +396,7 @@ export default function ColdDrawer({
           ) : tab === "conda" ? (
             condaEnvs.length === 0 ? (
               <p className="rounded border border-dashed border-line bg-card px-3 py-6 text-center text-xs text-muted">
-                {loading ? "载入中…" : "尚未扫描到 Conda 环境，请先点击「扫描刷新」"}
+                {loading ? "载入中…" : "尚未发现 Conda 环境，点击顶部「同步」即可刷新"}
               </p>
             ) : (
               <ul className="space-y-2">
@@ -476,44 +449,34 @@ export default function ColdDrawer({
             )
           ) : tab === "knowledge" ? (
             <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-line bg-card px-3 py-2">
-                <div className="flex items-center gap-1">
-                  {(
-                    [
-                      { value: "", label: "全部" },
-                      { value: "local_doc", label: "本地文档" },
-                      { value: "web_report", label: "调研报告" },
-                    ] as const
-                  ).map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setDocTypeFilter(option.value)}
-                      className={`rounded border px-2 py-1 text-[11px] ${
-                        docTypeFilter === option.value
-                          ? "border-accent bg-inset font-medium text-accent"
-                          : "border-line bg-card text-muted hover:border-accent hover:text-ink"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  disabled={scanningKnowledge}
-                  onClick={() => void handleScanKnowledge()}
-                  className="rounded border border-accent bg-accent px-2 py-1 text-[11px] font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {scanningKnowledge ? "扫描中…" : "扫描本地文档"}
-                </button>
+              <div className="flex flex-wrap items-center gap-1 rounded border border-line bg-card px-3 py-2">
+                {(
+                  [
+                    { value: "", label: "全部" },
+                    { value: "local_doc", label: "本地文档" },
+                    { value: "web_report", label: "调研报告" },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setDocTypeFilter(option.value)}
+                    className={`rounded border px-2 py-1 text-[11px] ${
+                      docTypeFilter === option.value
+                        ? "border-accent bg-inset font-medium text-accent"
+                        : "border-line bg-card text-muted hover:border-accent hover:text-ink"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
               </div>
 
               {knowledgeDocs.length === 0 ? (
                 <p className="rounded border border-dashed border-line bg-card px-3 py-6 text-center text-xs text-muted">
                   {loading
                     ? "载入中…"
-                    : "暂无已索引文档，配置 knowledge.local_roots 后点击「扫描本地文档」"}
+                    : "暂无已索引文档，在 config.yaml 配置 knowledge.local_roots 后点击顶部「同步」"}
                 </p>
               ) : (
                 <ul className="space-y-2.5">
@@ -539,7 +502,7 @@ export default function ColdDrawer({
                             {doc.path}
                           </p>
                           <p className="mt-1 font-mono text-[10px] text-muted">
-                            {doc.chunk_count} 块 ·{" "}
+                            {doc.chunk_count} 段 ·{" "}
                             {Math.max(1, Math.round(doc.file_size / 1024))} KB
                             {doc.exists ? "" : " · 原文件已缺失"}
                           </p>

@@ -19,6 +19,7 @@ import type {
   ScreenshotTriggerResult,
   SearchResponse,
   Slot,
+  SyncResponse,
   VoiceConfigResult,
   VoiceStyle,
   WebComparePage,
@@ -137,6 +138,10 @@ export function updateProject(
 
 export function scanProjects(): Promise<ScanStats> {
   return request<ScanStats>("/api/projects/scan", { method: "POST" });
+}
+
+export function syncAll(): Promise<SyncResponse> {
+  return request<SyncResponse>("/api/sync", { method: "POST" });
 }
 
 export function fetchProjects(status?: string): Promise<Project[]> {

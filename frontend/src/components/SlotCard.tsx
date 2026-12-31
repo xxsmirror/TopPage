@@ -99,11 +99,11 @@ export default function SlotCard({
     try {
       await createNote({
         project_id: project.id,
-        title: `槽位快贴 · ${project.name}`,
+        title: `项目便签 · ${project.name}`,
         content: text,
         source: "manual",
       });
-      onFeedback(`已存入「${project.name}」关联草稿`);
+      onFeedback(`已保存到「${project.name}」的项目便签`);
       await onNotesChanged();
     } catch (error) {
       onFeedback(errorMessage(error));
@@ -132,7 +132,11 @@ export default function SlotCard({
         editor: "VS Code",
         start_cmd: "启动命令",
       };
-      onFeedback(`已为「${project.name}」拉起${labels[action]}`);
+      onFeedback(
+        action === "start_cmd"
+          ? `已启动「${project.name}」`
+          : `已为「${project.name}」打开${labels[action]}`,
+      );
     } catch (error) {
       onFeedback(errorMessage(error));
     } finally {
@@ -144,7 +148,7 @@ export default function SlotCard({
     setSubLaunching(sub.project_id);
     try {
       await launchProject(sub.project_id, "terminal");
-      onFeedback(`已为子项目「${sub.name}」拉起终端`);
+      onFeedback(`已为子项目「${sub.name}」打开终端`);
     } catch (error) {
       onFeedback(errorMessage(error));
     } finally {
@@ -218,7 +222,7 @@ export default function SlotCard({
             title="在项目目录打开终端（自动激活 Conda 环境）"
             className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {launching === "terminal" ? "拉起中…" : "终端"}
+            {launching === "terminal" ? "打开中…" : "终端"}
           </button>
           <button
             type="button"
@@ -227,7 +231,7 @@ export default function SlotCard({
             title="用 VS Code 打开项目目录"
             className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {launching === "editor" ? "拉起中…" : "VS Code"}
+            {launching === "editor" ? "打开中…" : "VS Code"}
           </button>
           <button
             type="button"
@@ -273,7 +277,7 @@ export default function SlotCard({
                   onClick={() => void handleSubLaunch(sub)}
                   className="shrink-0 rounded border border-line bg-card px-2 py-0.5 text-[10px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {subLaunching === sub.project_id ? "拉起中…" : "终端"}
+                  {subLaunching === sub.project_id ? "打开中…" : "终端"}
                 </button>
               </li>
             ))}
@@ -320,7 +324,7 @@ export default function SlotCard({
           onChange={(event) => setDraft(event.target.value)}
           onPaste={handleDraftPaste}
           rows={2}
-          placeholder="粘贴草稿到此处，自动关联此项目…"
+          placeholder="粘贴便签到此处，自动关联此项目…"
           className="w-full resize-none rounded border border-line bg-inset px-2 py-1 text-xs leading-snug text-ink outline-none placeholder:text-muted focus:border-accent"
         />
       </div>

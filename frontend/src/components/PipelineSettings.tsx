@@ -140,8 +140,8 @@ export default function PipelineSettings({
       const length = result.content?.length ?? 0;
       onFeedback(
         result.clipboard_written
-          ? `截图已识别并写入剪贴板（${length} 字），已归档到随手便签`
-          : `截图已识别并归档（${length} 字），但写入剪贴板失败`,
+          ? `截图已识别并写入剪贴板（${length} 字），已保存到随手便签`
+          : `截图已识别并保存（${length} 字），但写入剪贴板失败`,
       );
       await onNotesChanged();
     } catch (error) {

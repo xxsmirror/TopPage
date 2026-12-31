@@ -213,6 +213,11 @@ export interface ScanStats {
   conda_envs: number;
 }
 
+export interface SyncResponse {
+  projects: ScanStats;
+  knowledge: KnowledgeScanStats;
+}
+
 export interface ImportTxtResult {
   imported: number;
   notes: Note[];

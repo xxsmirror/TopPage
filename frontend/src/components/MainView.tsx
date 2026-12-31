@@ -9,8 +9,8 @@ import {
   launchProject,
   openKnowledgeDoc,
   promoteProject,
-  scanProjects,
   searchEntities,
+  syncAll,
   updateNote,
 } from "../api";
 import type { ConflictDetail, Note, SearchResult, Slot } from "../types";
@@ -23,7 +23,7 @@ import WebSearchModal from "./WebSearchModal";
 
 const ENTITY_BADGE: Record<SearchResult["entity_type"], { label: string; className: string }> = {
   project: { label: "项目", className: "border-accent text-accent" },
-  note: { label: "草稿", className: "border-line text-ink" },
+  note: { label: "便签", className: "border-line text-ink" },
   conda: { label: "Conda", className: "border-line text-muted" },
   file: { label: "文档", className: "border-line text-muted" },
   clipboard: { label: "剪贴板", className: "border-line text-ink" },
@@ -63,7 +63,7 @@ export default function MainView() {
   const [slots, setSlots] = useState<Slot[]>(EMPTY_SLOTS);
   const [notes, setNotes] = useState<Note[]>([]);
   const [feedback, setFeedback] = useState("");
-  const [scanning, setScanning] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [clipboardOpen, setClipboardOpen] = useState(false);
   const [webSearchOpen, setWebSearchOpen] = useState(false);
@@ -198,7 +198,7 @@ export default function MainView() {
     try {
       await launchProject(projectId, "terminal");
       setDropdownOpen(false);
-      showFeedback(`已为「${projectName}」拉起终端（不占用前台槽位）`);
+      showFeedback(`已为「${projectName}」打开终端（不占用前台槽位）`);
     } catch (error) {
       showFeedback(errorMessage(error));
     }
@@ -275,18 +275,21 @@ export default function MainView() {
     }
   };
 
-  const handleScan = async () => {
-    setScanning(true);
+  const handleSync = async () => {
+    if (syncing) {
+      return;
+    }
+    setSyncing(true);
     try {
-      const stats = await scanProjects();
-      await refreshSlots();
+      const stats = await syncAll();
+      await Promise.all([refreshSlots(), refreshNotes()]);
       showFeedback(
-        `扫描完成：发现 ${stats.projects_scanned} 个项目 · 新增 ${stats.projects_created} · 索引 ${stats.files_indexed} 个文件`,
+        `同步完成：项目 ${stats.projects.projects_scanned} 个 · 知识库新增 ${stats.knowledge.added} / 更新 ${stats.knowledge.updated}`,
       );
     } catch (error) {
       showFeedback(errorMessage(error));
     } finally {
-      setScanning(false);
+      setSyncing(false);
     }
   };
 
@@ -320,7 +323,7 @@ export default function MainView() {
                   setDropdownOpen(true);
                 }
               }}
-              placeholder="搜索项目 / Conda 环境 / 历史便签 / 知识库..."
+              placeholder="搜索项目 / Conda / 便签 / 知识库..."
               className="h-[38px] w-full min-w-0 rounded border border-line bg-inset px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
             />
             {dropdownOpen && searchQuery.trim() ? (
@@ -420,11 +423,11 @@ export default function MainView() {
 
           <button
             type="button"
-            disabled={scanning}
-            onClick={() => void handleScan()}
+            disabled={syncing}
+            onClick={() => void handleSync()}
             className="h-[38px] shrink-0 whitespace-nowrap rounded border border-line bg-card px-3 text-xs text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {scanning ? "刷新中…" : "刷新"}
+            {syncing ? "同步中…" : "同步"}
           </button>
 
           <button
@@ -451,7 +454,7 @@ export default function MainView() {
                 : "border-line bg-card text-muted hover:border-accent hover:text-ink"
             }`}
           >
-            冷库 / 工具
+            管理抽屉
           </button>
         </header>
 

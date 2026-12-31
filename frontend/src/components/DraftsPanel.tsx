@@ -15,7 +15,7 @@ interface DraftsPanelProps {
 function deriveTitle(content: string): string {
   const firstLine = content.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
   const title = firstLine.slice(0, 24);
-  return title || "未命名草稿";
+  return title || "未命名便签";
 }
 
 function formatTime(iso: string): string {
@@ -60,7 +60,7 @@ export default function DraftsPanel({
 
   const saveDraft = async (content: string) => {
     if (!content.trim()) {
-      onFeedback("草稿内容为空");
+      onFeedback("便签内容为空");
       return;
     }
     setBusy(true);
@@ -70,7 +70,7 @@ export default function DraftsPanel({
         content,
         source: "manual",
       });
-      onFeedback("草稿已保存");
+      onFeedback("便签已保存");
       await onRefresh();
     } catch (error) {
       onFeedback(errorMessage(error));
@@ -120,7 +120,7 @@ export default function DraftsPanel({
 
   const handleCopy = async (note: Note) => {
     const ok = await copyText(note.content);
-    onFeedback(ok ? "已复制草稿内容" : "复制失败");
+    onFeedback(ok ? "已复制便签内容" : "复制失败");
   };
 
   const handleDelete = async (note: Note) => {
@@ -129,7 +129,7 @@ export default function DraftsPanel({
         await window.pywebview.api.close_pin_window(note.id);
       }
       await deleteNote(note.id);
-      onFeedback("已删除草稿");
+      onFeedback("已删除便签");
       await onRefresh();
     } catch (error) {
       onFeedback(errorMessage(error));
@@ -196,7 +196,7 @@ export default function DraftsPanel({
         </div>
         {notes.length === 0 ? (
           <p className="rounded border border-dashed border-line px-3 py-4 text-center text-xs text-muted">
-            暂无草稿，粘贴或导入 .txt 后会出现在这里
+            暂无便签，粘贴或导入 .txt 后会出现在这里
           </p>
         ) : (
           <ul className="thin-scrollbar min-h-0 flex-1 divide-y divide-line overflow-y-auto rounded border border-line">
@@ -205,7 +205,7 @@ export default function DraftsPanel({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium text-ink">
-                      {note.title || "未命名草稿"}
+                      {note.title || "未命名便签"}
                     </span>
                     {note.is_pinned ? (
                       <span className="shrink-0 rounded border border-accent px-1 font-mono text-[10px] text-accent">

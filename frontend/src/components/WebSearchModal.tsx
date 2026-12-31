@@ -292,7 +292,7 @@ export default function WebSearchModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,31,35,0.18)] p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[rgba(28,31,35,0.18)] p-4">
       <div className="flex max-h-[84vh] min-h-0 w-full max-w-[720px] flex-col overflow-hidden rounded border border-line bg-canvas">
         <div className="flex shrink-0 items-center justify-between border-b border-line bg-card px-4 py-3">
           <div>
@@ -400,12 +400,12 @@ export default function WebSearchModal({
 
           {channelInfo ? (
             <div className="flex flex-wrap gap-x-3 font-mono text-[10px] text-muted">
-              <span>provider: {channelInfo.provider}</span>
+              <span>检索服务：{channelInfo.provider}</span>
               {!channelInfo.provider_configured ? (
-                <span className="text-danger">检索 Key 未配置</span>
+                <span className="text-danger">检索密钥未配置</span>
               ) : null}
               {!channelInfo.llm_configured ? (
-                <span className="text-accent">LLM 未配置 · 将降级返回摘录</span>
+                <span className="text-accent">模型未配置 · 将降级返回摘录</span>
               ) : null}
             </div>
           ) : null}
@@ -449,7 +449,7 @@ export default function WebSearchModal({
             <>
               {result.degraded_no_llm ? (
                 <div className="rounded border border-accent bg-card px-3 py-2 text-[11px] text-accent">
-                  {result.notice || "未配置 fast_text API Key，已降级返回清洗后的来源摘录"}
+                  {result.notice || "未配置模型密钥，已降级返回清洗后的来源摘录"}
                 </div>
               ) : null}
 
@@ -461,7 +461,7 @@ export default function WebSearchModal({
 
               {saved ? (
                 <p className="truncate font-mono text-[10px] text-muted" title={saved.path}>
-                  已落盘：{saved.filename}
+                  已保存到知识库：{saved.filename}
                 </p>
               ) : null}
 
@@ -550,8 +550,8 @@ export default function WebSearchModal({
                 <p className="font-mono text-[10px] text-muted">
                   单页抓取超时 {channelInfo.fetch_timeout_s}s ·{" "}
                   {channelInfo.llm_configured
-                    ? "LLM 已就绪"
-                    : "LLM 未配置 · 将降级返回各页摘录"}
+                    ? "模型已就绪"
+                    : "模型未配置 · 将降级返回各页摘录"}
                 </p>
               ) : null}
             </div>
@@ -600,7 +600,7 @@ export default function WebSearchModal({
                   {compareResult.degraded_no_llm || compareResult.notice ? (
                     <div className="rounded border border-accent bg-card px-3 py-2 text-[11px] text-accent">
                       {compareResult.notice ||
-                        "未配置 fast_text API Key，已降级返回各页清洗后的纯文本摘录"}
+                        "未配置模型密钥，已降级返回各页清洗后的纯文本摘录"}
                     </div>
                   ) : null}
 
@@ -609,7 +609,7 @@ export default function WebSearchModal({
                       className="truncate font-mono text-[10px] text-muted"
                       title={compareSaved.path}
                     >
-                      已落盘：{compareSaved.filename}
+                      已保存到知识库：{compareSaved.filename}
                     </p>
                   ) : null}
 

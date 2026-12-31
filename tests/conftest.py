@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend import db
 from backend.app import app
+
+# 测试进程内不触发启动后台同步，避免访问真实 config.yaml 与数据目录
+os.environ.setdefault("TOPPAGE_DISABLE_STARTUP_SYNC", "1")
 
 
 @pytest.fixture()

@@ -22,7 +22,7 @@ export default function TxtImportZone({ onImported, onFeedback }: TxtImportZoneP
       setBusy(true);
       try {
         const result = await importTxt(txtPaths);
-        onFeedback(`已导入 ${result.imported} 个 .txt 草稿`);
+        onFeedback(`已导入 ${result.imported} 个 .txt 便签`);
         await onImported();
       } catch (error) {
         onFeedback(errorMessage(error));
@@ -59,7 +59,7 @@ export default function TxtImportZone({ onImported, onFeedback }: TxtImportZoneP
           });
           imported += 1;
         }
-        onFeedback(`已导入 ${imported} 个 .txt 草稿`);
+        onFeedback(`已导入 ${imported} 个 .txt 便签`);
         await onImported();
       } catch (error) {
         onFeedback(errorMessage(error));
