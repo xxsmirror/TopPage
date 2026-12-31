@@ -133,14 +133,14 @@ export default function TxtImportZone({ onImported, onFeedback }: TxtImportZoneP
       }}
       onDrop={handleDrop}
       title="拖拽多个 .txt 文件到此处，或点击选择文件"
-      className={`flex h-[38px] cursor-pointer select-none items-center gap-2 rounded border px-3 text-xs transition-colors ${
+      className={`flex h-7 cursor-pointer select-none items-center gap-1.5 rounded border px-2 text-[11px] transition-colors ${
         dragOver
           ? "border-accent bg-inset text-accent"
           : "border-dashed border-line bg-card text-muted hover:border-accent hover:text-ink"
       } ${busy ? "opacity-60" : ""}`}
     >
       <span className="whitespace-nowrap">
-        {busy ? "导入中…" : dragOver ? "松手导入" : "导入 txt"}
+        {busy ? "导入中…" : dragOver ? "松手导入" : "导入 .txt"}
       </span>
       <input
         ref={inputRef}

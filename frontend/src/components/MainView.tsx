@@ -17,10 +17,8 @@ import type { ConflictDetail, Note, SearchResult, Slot } from "../types";
 import ClipboardDrawer from "./ClipboardDrawer";
 import ColdDrawer from "./ColdDrawer";
 import DraftsPanel from "./DraftsPanel";
-import PipelineSettings from "./PipelineSettings";
 import PromoteConflictModal from "./PromoteConflictModal";
 import SlotCard from "./SlotCard";
-import TxtImportZone from "./TxtImportZone";
 
 const ENTITY_BADGE: Record<SearchResult["entity_type"], { label: string; className: string }> = {
   project: { label: "项目", className: "border-accent text-accent" },
@@ -298,7 +296,7 @@ export default function MainView() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-canvas text-ink">
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[1320px] flex-1 flex-col gap-2.5 overflow-hidden px-5 py-3">
-        <header className="flex shrink-0 flex-wrap items-center gap-3">
+        <header className="flex shrink-0 items-center gap-3">
           <div className="flex shrink-0 items-baseline gap-2">
             <span className="font-mono text-lg font-bold tracking-tight">TopPage</span>
             <span className="font-mono text-[10px] uppercase tracking-widest text-muted">
@@ -306,7 +304,7 @@ export default function MainView() {
             </span>
           </div>
 
-          <div ref={searchContainerRef} className="relative min-w-[260px] flex-1">
+          <div ref={searchContainerRef} className="relative min-w-0 flex-1">
             <input
               ref={searchInputRef}
               value={searchQuery}
@@ -320,8 +318,8 @@ export default function MainView() {
                   setDropdownOpen(true);
                 }
               }}
-              placeholder="搜索项目 / Conda 环境 / 历史草稿 / 知识库..."
-              className="h-[38px] w-full rounded border border-line bg-inset px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
+              placeholder="搜索项目 / Conda 环境 / 历史便签 / 知识库..."
+              className="h-[38px] w-full min-w-0 rounded border border-line bg-inset px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
             />
             {dropdownOpen && searchQuery.trim() ? (
               <div className="thin-scrollbar absolute left-0 right-0 top-[42px] z-30 max-h-[320px] overflow-y-auto rounded border border-line bg-card">
@@ -422,14 +420,10 @@ export default function MainView() {
             type="button"
             disabled={scanning}
             onClick={() => void handleScan()}
-            className="h-[38px] shrink-0 rounded border border-line bg-card px-3 text-xs text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-60"
+            className="h-[38px] shrink-0 whitespace-nowrap rounded border border-line bg-card px-3 text-xs text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {scanning ? "扫描中…" : "扫描刷新"}
+            {scanning ? "刷新中…" : "刷新"}
           </button>
-
-          <TxtImportZone onImported={refreshNotes} onFeedback={showFeedback} />
-
-          <PipelineSettings onNotesChanged={refreshNotes} onFeedback={showFeedback} />
 
           <button
             type="button"
@@ -437,28 +431,13 @@ export default function MainView() {
               setClipboardOpen(false);
               setDrawerOpen((value) => !value);
             }}
-            className={`h-[38px] shrink-0 rounded border px-3 text-xs ${
+            className={`h-[38px] shrink-0 whitespace-nowrap rounded border px-3 text-xs ${
               drawerOpen
                 ? "border-accent bg-inset text-accent"
                 : "border-line bg-card text-muted hover:border-accent hover:text-ink"
             }`}
           >
-            冷库 / 知识库
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setDrawerOpen(false);
-              setClipboardOpen((value) => !value);
-            }}
-            className={`h-[38px] shrink-0 rounded border px-3 text-xs ${
-              clipboardOpen
-                ? "border-accent bg-inset text-accent"
-                : "border-line bg-card text-muted hover:border-accent hover:text-ink"
-            }`}
-          >
-            剪贴板
+            冷库 / 工具
           </button>
         </header>
 
@@ -477,7 +456,16 @@ export default function MainView() {
           ))}
         </main>
 
-        <DraftsPanel notes={notes} onRefresh={refreshNotes} onFeedback={showFeedback} />
+        <DraftsPanel
+          notes={notes}
+          clipboardOpen={clipboardOpen}
+          onOpenClipboard={() => {
+            setDrawerOpen(false);
+            setClipboardOpen(true);
+          }}
+          onRefresh={refreshNotes}
+          onFeedback={showFeedback}
+        />
       </div>
 
       <ColdDrawer
@@ -485,6 +473,7 @@ export default function MainView() {
         refreshSignal={refreshSignal}
         onClose={() => setDrawerOpen(false)}
         onPromote={handlePromote}
+        onNotesChanged={refreshNotes}
         onFeedback={showFeedback}
       />
 

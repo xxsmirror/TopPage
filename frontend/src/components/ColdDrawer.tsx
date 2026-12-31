@@ -12,6 +12,7 @@ import {
   updateProject,
 } from "../api";
 import type { CondaEnv, KnowledgeDoc, LaunchAction, Project } from "../types";
+import PipelineSettings from "./PipelineSettings";
 
 const DOC_TYPE_LABEL: Record<KnowledgeDoc["doc_type"], string> = {
   local_doc: "本地文档",
@@ -24,6 +25,7 @@ interface ColdDrawerProps {
   refreshSignal: number;
   onClose: () => void;
   onPromote: (projectId: number, projectName: string) => Promise<boolean>;
+  onNotesChanged: () => void | Promise<void>;
   onFeedback: (message: string) => void;
 }
 
@@ -219,9 +221,12 @@ export default function ColdDrawer({
   refreshSignal,
   onClose,
   onPromote,
+  onNotesChanged,
   onFeedback,
 }: ColdDrawerProps) {
-  const [tab, setTab] = useState<"projects" | "conda" | "knowledge">("projects");
+  const [tab, setTab] = useState<"projects" | "conda" | "knowledge" | "pipeline">(
+    "projects",
+  );
   const [coldProjects, setColdProjects] = useState<Project[]>([]);
   const [condaEnvs, setCondaEnvs] = useState<CondaEnv[]>([]);
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDoc[]>([]);
@@ -322,9 +327,9 @@ export default function ColdDrawer({
         <div className="flex shrink-0 items-center justify-between border-b border-line bg-card px-4 py-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
-              Projects / Conda / Knowledge
+              Cold Store / Knowledge / Pipeline
             </p>
-            <h2 className="text-sm font-semibold text-ink">项目库 · Conda · 知识库</h2>
+            <h2 className="text-sm font-semibold text-ink">冷库 · 知识库 · 输入管道</h2>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -383,13 +388,24 @@ export default function ColdDrawer({
           >
             知识库 <span className="font-mono text-[10px]">{knowledgeDocs.length}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("pipeline")}
+            className={`border-b-2 px-3 py-2 text-xs ${
+              tab === "pipeline"
+                ? "border-accent font-semibold text-ink"
+                : "border-transparent text-muted hover:text-ink"
+            }`}
+          >
+            输入管道
+          </button>
         </div>
 
         <div className="thin-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
           {tab === "projects" ? (
             coldProjects.length === 0 ? (
               <p className="rounded border border-dashed border-line bg-card px-3 py-6 text-center text-xs text-muted">
-                {loading ? "载入中…" : "暂无后台项目，可点击顶部「扫描刷新」发现项目"}
+                {loading ? "载入中…" : "暂无后台项目，可点击顶部「刷新」发现项目"}
               </p>
             ) : (
               <ul className="space-y-2.5">
@@ -458,7 +474,7 @@ export default function ColdDrawer({
                 ))}
               </ul>
             )
-          ) : (
+          ) : tab === "knowledge" ? (
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-line bg-card px-3 py-2">
                 <div className="flex items-center gap-1">
@@ -552,6 +568,11 @@ export default function ColdDrawer({
                 </ul>
               )}
             </div>
+          ) : (
+            <PipelineSettings
+              onNotesChanged={onNotesChanged}
+              onFeedback={onFeedback}
+            />
           )}
         </div>
       </aside>

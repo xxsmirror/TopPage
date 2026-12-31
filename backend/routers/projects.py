@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .. import db, scanner
+from ..config import load_config
 from ..utils import now_iso, serialize_project, sync_project_fts
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -66,7 +67,9 @@ def list_projects(
 
 @router.post("/scan")
 def scan_projects():
-    return scanner.scan()
+    # 每次扫描前重新读取 config.yaml，修改 scan_roots 后无需重启即可生效
+    config = load_config()
+    return scanner.scan(config=config)
 
 
 @router.post("", status_code=201)

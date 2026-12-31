@@ -51,7 +51,7 @@ def test_config_contains_slice7_knowledge_section():
     cfg = load_config()
     knowledge = cfg["knowledge"]
     assert knowledge["enabled"] is True
-    assert knowledge["local_roots"] == []
+    assert isinstance(knowledge["local_roots"], list)
     assert knowledge["allowed_exts"] == [".md", ".txt", ".pdf", ".docx"]
     assert "node_modules" in knowledge["ignore_dirs"]
     assert knowledge["max_file_size_mb"] == 20
@@ -312,6 +312,76 @@ def test_knowledge_api_scan_list_open_and_remove_keeps_original_file(
 
     missing = client.delete("/api/knowledge/docs/99999")
     assert missing.status_code == 404
+
+
+def test_scan_endpoints_hot_reload_config(isolated_db, tmp_path, client, monkeypatch):
+    import yaml
+
+    from backend import config as config_module
+
+    config_path = tmp_path / "config.yaml"
+    monkeypatch.setattr(config_module, "CONFIG_PATH", config_path)
+
+    docs_root_a = tmp_path / "docs_a"
+    docs_root_a.mkdir()
+    (docs_root_a / "a.txt").write_text("第一份热读取文档", encoding="utf-8")
+    docs_root_b = tmp_path / "docs_b"
+    docs_root_b.mkdir()
+    (docs_root_b / "b.txt").write_text("第二份热读取文档", encoding="utf-8")
+
+    projects_root_a = tmp_path / "projects_a"
+    projects_root_a.mkdir()
+    (projects_root_a / "proj-a").mkdir()
+    projects_root_b = tmp_path / "projects_b"
+    projects_root_b.mkdir()
+    (projects_root_b / "proj-b").mkdir()
+
+    def write_config(docs_root, projects_root):
+        payload = {
+            "knowledge": {
+                "enabled": True,
+                "local_roots": [str(docs_root)],
+                "allowed_exts": [".md", ".txt", ".pdf", ".docx"],
+                "ignore_dirs": [".git", "node_modules"],
+                "max_file_size_mb": 20,
+                "chunk_size": 1200,
+                "reports_dir": str(tmp_path / "reports"),
+            },
+            "scanner": {
+                "scan_roots": [str(projects_root)],
+                "ignore_dirs": [".git", "node_modules"],
+                "index_filenames": ["README.md"],
+                "max_file_size_kb": 256,
+            },
+            "launcher": {"conda_exe": ""},
+        }
+        config_path.write_text(yaml.safe_dump(payload, allow_unicode=True), encoding="utf-8")
+
+    write_config(docs_root_a, projects_root_a)
+    first_knowledge = client.post("/api/knowledge/scan")
+    assert first_knowledge.status_code == 200
+    assert first_knowledge.json()["added"] == 1
+
+    first_scan = client.post("/api/scan")
+    assert first_scan.status_code == 200
+    assert first_scan.json()["projects_scanned"] == 1
+
+    write_config(docs_root_b, projects_root_b)
+    second_knowledge = client.post("/api/knowledge/scan")
+    assert second_knowledge.status_code == 200
+    assert second_knowledge.json()["added"] == 1
+
+    second_scan = client.post("/api/scan")
+    assert second_scan.status_code == 200
+    assert second_scan.json()["projects_scanned"] == 1
+    assert second_scan.json()["projects_created"] == 1
+
+    with db.session() as conn:
+        titles = {
+            row["title"]
+            for row in conn.execute("SELECT title FROM knowledge_docs").fetchall()
+        }
+        assert titles == {"a.txt", "b.txt"}
 
 
 def test_delete_report_can_optionally_remove_report_file(

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   errorMessage,
@@ -55,9 +55,7 @@ export default function PipelineSettings({
   const [mode, setMode] = useState<ScreenshotMode>("auto");
   const [voiceStyle, setVoiceStyle] = useState<VoiceStyle>("clean");
   const [polishEnabled, setPolishEnabled] = useState(true);
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -74,25 +72,6 @@ export default function PipelineSettings({
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
-
-  useEffect(() => {
-    if (open) {
-      void loadStatus();
-    }
-  }, [open, loadStatus]);
-
-  useEffect(() => {
-    const handleMouseDown = (event: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleMouseDown);
-    return () => document.removeEventListener("mousedown", handleMouseDown);
-  }, []);
 
   const modeLabel = (value: ScreenshotMode) =>
     status?.screenshot.mode_labels?.[value] ?? MODE_FALLBACK_LABEL[value];
@@ -147,7 +126,6 @@ export default function PipelineSettings({
   };
 
   const handleTrigger = async () => {
-    setOpen(false);
     setBusy(true);
     try {
       const result = await triggerScreenshot(mode);
@@ -207,144 +185,127 @@ export default function PipelineSettings({
     status?.voice.trigger_mode === "toggle" ? "按一次开/停" : "按住说话";
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => setOpen((value) => !value)}
-        className={`h-[38px] shrink-0 rounded border px-3 text-xs disabled:cursor-not-allowed disabled:opacity-60 ${
-          open
-            ? "border-accent bg-inset text-accent"
-            : "border-line bg-card text-muted hover:border-accent hover:text-ink"
-        }`}
-      >
-        {busy ? "识别中…" : "输入管道"}
-      </button>
+    <div className="space-y-2.5">
+      <div className="rounded border border-line bg-card p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-widest text-accent">
+            Input Pipeline
+          </span>
+          <span className="text-[10px] text-muted">输入管道设置</span>
+        </div>
 
-      {open ? (
-        <div className="absolute right-0 top-[42px] z-30 w-[308px] rounded border border-line bg-card p-2.5">
+        <section className="mt-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-widest text-accent">
-              Input Pipeline
+            <span className="font-mono text-[10px] uppercase tracking-widest text-muted">
+              Screenshot · 截图模式
             </span>
-            <span className="text-[10px] text-muted">输入管道设置</span>
+            <span
+              className={`shrink-0 rounded border px-1 font-mono text-[10px] ${visionBadgeClass}`}
+            >
+              {visionBadgeText}
+            </span>
           </div>
-
-          <section className="mt-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-muted">
-                Screenshot · 截图模式
-              </span>
-              <span
-                className={`shrink-0 rounded border px-1 font-mono text-[10px] ${visionBadgeClass}`}
-              >
-                {visionBadgeText}
-              </span>
-            </div>
-            <div className="mt-1.5 grid grid-cols-2 gap-1">
-              {MODE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => void handleModeChange(option.value)}
-                  className={`rounded border px-2 py-1.5 text-left ${
-                    mode === option.value
-                      ? "border-accent bg-inset"
-                      : "border-line bg-card hover:border-accent"
-                  }`}
-                >
-                  <span className="text-xs font-medium text-ink">
-                    {modeLabel(option.value)}
-                  </span>
-                  <span className="mt-0.5 block text-[10px] leading-snug text-muted">
-                    {option.desc}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {!visionReady ? (
-              <p className="mt-1.5 text-[10px] leading-snug text-muted">
-                请在 config.yaml 的 llm.pools.vision.endpoints 配置节点（api_key 支持{" "}
-                {"${ENV_VAR}"}）。
-              </p>
-            ) : null}
-          </section>
-
-          <div className="my-2 border-t border-line" />
-
-          <section>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-muted">
-                Voice · 语音洗稿
-              </span>
-              <span
-                className={`shrink-0 rounded border px-1 font-mono text-[10px] ${voiceBadgeClass}`}
-              >
-                {voiceBadgeText}
-              </span>
-            </div>
-            <div className="mt-1.5 grid grid-cols-3 gap-1">
-              {STYLE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => void handleStyleChange(option.value)}
-                  className={`rounded border px-1.5 py-1.5 text-xs font-medium ${
-                    voiceStyle === option.value
-                      ? "border-accent bg-inset text-ink"
-                      : "border-line bg-card text-ink hover:border-accent"
-                  }`}
-                >
-                  {styleLabel(option.value)}
-                </button>
-              ))}
-            </div>
-            <div className="mt-1.5 flex items-center justify-between gap-2">
-              <span className="text-[10px] text-muted">{selectedStyleDesc}</span>
+          <div className="mt-1.5 grid grid-cols-2 gap-1">
+            {MODE_OPTIONS.map((option) => (
               <button
+                key={option.value}
                 type="button"
-                role="switch"
-                aria-checked={polishEnabled}
-                onClick={() => void handlePolishToggle()}
-                className={`shrink-0 rounded border px-2 py-1 text-[10px] ${
-                  polishEnabled
-                    ? "border-accent bg-inset text-accent"
-                    : "border-line bg-card text-muted hover:border-accent"
+                onClick={() => void handleModeChange(option.value)}
+                className={`rounded border px-2 py-1.5 text-left ${
+                  mode === option.value
+                    ? "border-accent bg-inset"
+                    : "border-line bg-card hover:border-accent"
                 }`}
               >
-                洗稿 {polishEnabled ? "开启" : "关闭"}
+                <span className="text-xs font-medium text-ink">
+                  {modeLabel(option.value)}
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-snug text-muted">
+                  {option.desc}
+                </span>
               </button>
-            </div>
-            {!sttReady ? (
-              <p className="mt-1.5 text-[10px] leading-snug text-muted">
-                请在 config.yaml 的 llm.pools.stt.endpoints 配置语音转录节点（api_key
-                支持 {"${ENV_VAR}"}）。
-              </p>
-            ) : !polishReady && polishEnabled ? (
-              <p className="mt-1.5 text-[10px] leading-snug text-muted">
-                llm.pools.fast_text 未配置时，将自动降级直接输出原始转录文本。
-              </p>
-            ) : null}
-          </section>
+            ))}
+          </div>
+          {!visionReady ? (
+            <p className="mt-1.5 text-[10px] leading-snug text-muted">
+              请在 config.yaml 的 llm.pools.vision.endpoints 配置节点（api_key 支持{" "}
+              {"${ENV_VAR}"}）。
+            </p>
+          ) : null}
+        </section>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleTrigger()}
-            className="mt-2.5 w-full rounded border border-accent bg-accent px-2 py-1.5 text-xs font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {busy
-              ? "框选 / 识别中…"
-              : `框选截图 · ${MODE_SHORT_LABEL[mode]}`}
-          </button>
-          <div className="mt-2 flex items-center justify-between gap-2 font-mono text-[10px] text-muted">
-            <span>截图 {status?.screenshot.hotkey_capture ?? "alt+shift+s"}</span>
-            <span>
-              语音 {status?.voice.hotkey_record ?? "alt+r"} · {triggerModeLabel}
+        <div className="my-2.5 border-t border-line" />
+
+        <section>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-muted">
+              Voice · 语音洗稿
+            </span>
+            <span
+              className={`shrink-0 rounded border px-1 font-mono text-[10px] ${voiceBadgeClass}`}
+            >
+              {voiceBadgeText}
             </span>
           </div>
+          <div className="mt-1.5 grid grid-cols-3 gap-1">
+            {STYLE_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => void handleStyleChange(option.value)}
+                className={`rounded border px-1.5 py-1.5 text-xs font-medium ${
+                  voiceStyle === option.value
+                    ? "border-accent bg-inset text-ink"
+                    : "border-line bg-card text-ink hover:border-accent"
+                }`}
+              >
+                {styleLabel(option.value)}
+              </button>
+            ))}
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-muted">{selectedStyleDesc}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={polishEnabled}
+              onClick={() => void handlePolishToggle()}
+              className={`shrink-0 rounded border px-2 py-1 text-[10px] ${
+                polishEnabled
+                  ? "border-accent bg-inset text-accent"
+                  : "border-line bg-card text-muted hover:border-accent"
+              }`}
+            >
+              洗稿 {polishEnabled ? "开启" : "关闭"}
+            </button>
+          </div>
+          {!sttReady ? (
+            <p className="mt-1.5 text-[10px] leading-snug text-muted">
+              请在 config.yaml 的 llm.pools.stt.endpoints 配置语音转录节点（api_key
+              支持 {"${ENV_VAR}"}）。
+            </p>
+          ) : !polishReady && polishEnabled ? (
+            <p className="mt-1.5 text-[10px] leading-snug text-muted">
+              llm.pools.fast_text 未配置时，将自动降级直接输出原始转录文本。
+            </p>
+          ) : null}
+        </section>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleTrigger()}
+          className="mt-3 w-full rounded border border-accent bg-accent px-2 py-1.5 text-xs font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {busy ? "框选 / 识别中…" : `框选截图 · ${MODE_SHORT_LABEL[mode]}`}
+        </button>
+        <div className="mt-2 flex items-center justify-between gap-2 font-mono text-[10px] text-muted">
+          <span>截图 {status?.screenshot.hotkey_capture ?? "alt+shift+s"}</span>
+          <span>
+            语音 {status?.voice.hotkey_record ?? "alt+r"} · {triggerModeLabel}
+          </span>
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

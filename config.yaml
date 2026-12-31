@@ -62,7 +62,7 @@ voice:
 
 knowledge:
   enabled: true
-  local_roots: []                  # 本地资料白名单目录，如 ["D:/Docs", "E:/Books"]
+  local_roots: ["F:/AI/data"]                  # 本地资料白名单目录，如 ["D:/Docs", "E:/Books"]
   allowed_exts: [".md", ".txt", ".pdf", ".docx"]
   ignore_dirs: [".git", "node_modules", "__pycache__", ".venv", "dist", "build"]
   max_file_size_mb: 20

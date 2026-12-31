@@ -13,6 +13,7 @@ from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import scanner
 from .config import PROJECT_ROOT, load_config
 from .db import check_db, init_db
 from .routers import (
@@ -52,6 +53,13 @@ app.include_router(knowledge.router)
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
     return Response(status_code=204)
+
+
+@app.post("/api/scan")
+def scan_all():
+    # 每次扫描前重新读取 config.yaml，修改 scan_roots 后无需重启即可生效
+    config = load_config()
+    return scanner.scan(config=config)
 
 
 @app.get("/api/health")

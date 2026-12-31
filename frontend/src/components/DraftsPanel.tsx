@@ -2,9 +2,12 @@ import { useState } from "react";
 
 import { createNote, deleteNote, errorMessage, updateNote } from "../api";
 import type { Note } from "../types";
+import TxtImportZone from "./TxtImportZone";
 
 interface DraftsPanelProps {
   notes: Note[];
+  clipboardOpen: boolean;
+  onOpenClipboard: () => void;
   onRefresh: () => Promise<void> | void;
   onFeedback: (message: string) => void;
 }
@@ -45,7 +48,13 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export default function DraftsPanel({ notes, onRefresh, onFeedback }: DraftsPanelProps) {
+export default function DraftsPanel({
+  notes,
+  clipboardOpen,
+  onOpenClipboard,
+  onRefresh,
+  onFeedback,
+}: DraftsPanelProps) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -129,23 +138,46 @@ export default function DraftsPanel({ notes, onRefresh, onFeedback }: DraftsPane
 
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded border border-line bg-card p-3">
-      <div className="mb-1.5 flex shrink-0 items-center justify-between">
-        <div className="flex items-baseline gap-2">
-          <h2 className="text-sm font-semibold tracking-wide">随手便签</h2>
-          <span className="text-[11px] text-muted">粘贴自动保存 · 可钉在桌面</span>
+      <div className="mb-1.5 flex shrink-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-0.5 rounded border border-line bg-inset p-0.5">
+            <button
+              type="button"
+              className="rounded border border-accent bg-card px-2 py-0.5 text-xs font-semibold text-ink"
+            >
+              随手便签
+            </button>
+            <button
+              type="button"
+              onClick={onOpenClipboard}
+              className={`rounded border px-2 py-0.5 text-xs ${
+                clipboardOpen
+                  ? "border-accent bg-card text-accent"
+                  : "border-transparent text-muted hover:text-ink"
+              }`}
+            >
+              剪贴板
+            </button>
+          </div>
+          <span className="truncate text-[11px] text-muted">
+            粘贴自动保存 · 可钉在桌面
+          </span>
         </div>
-        <button
-          type="button"
-          disabled={busy || !draft.trim()}
-          onClick={() => {
-            const content = draft;
-            setDraft("");
-            void saveDraft(content);
-          }}
-          className="rounded border border-line bg-inset px-2.5 py-1 text-xs text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          保存
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <TxtImportZone onImported={onRefresh} onFeedback={onFeedback} />
+          <button
+            type="button"
+            disabled={busy || !draft.trim()}
+            onClick={() => {
+              const content = draft;
+              setDraft("");
+              void saveDraft(content);
+            }}
+            className="rounded border border-line bg-inset px-2.5 py-1 text-xs text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            保存
+          </button>
+        </div>
       </div>
 
       <textarea
