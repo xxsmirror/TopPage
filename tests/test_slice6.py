@@ -675,3 +675,35 @@ def test_desktop_reads_voice_hotkey_config():
     assert shell.voice_enabled is True
     assert shell.hotkey_record == "alt+r"
     assert shell.voice_trigger_mode == "hold"
+
+
+def test_tray_radio_action_is_accepted_by_pystray():
+    import pystray
+
+    from backend import desktop
+
+    calls: list[str] = []
+    item = pystray.MenuItem(
+        "测试项",
+        desktop._make_radio_action(calls.append, "clean"),
+        checked=lambda item: True,
+        radio=True,
+    )
+    item(None)
+    assert calls == ["clean"]
+    assert item.checked is True
+
+
+def test_close_only_hides_when_tray_is_ready():
+    from backend import desktop
+
+    shell = desktop.DesktopShell()
+    assert shell._tray_ready is False
+    # 托盘未就绪时允许关闭，避免窗口隐藏后无法找回
+    assert shell._on_main_closing() is True
+
+    shell._tray_ready = True
+    assert shell._on_main_closing() is False
+
+    shell._quitting = True
+    assert shell._on_main_closing() is True

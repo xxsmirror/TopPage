@@ -71,6 +71,15 @@ SPECIAL_KEYS = {
 }
 
 
+def _make_radio_action(callback: Any, value: str) -> Any:
+    """构造 pystray 菜单动作：pystray 仅接受参数个数不超过 2 的可调用对象。"""
+
+    def action(icon: Any, item: Any) -> None:
+        callback(value)
+
+    return action
+
+
 def _key_to_vk(token: str) -> int:
     if token in SPECIAL_KEYS:
         return SPECIAL_KEYS[token]
@@ -162,6 +171,7 @@ class DesktopShell:
         self._quitting = False
         self._drop_registered = False
         self._tray_icon: Any = None
+        self._tray_ready = False
         self._hotkey_thread_id: int | None = None
         self._voice_lock = threading.Lock()
         self._voice_recording = False
@@ -265,7 +275,8 @@ class DesktopShell:
 
     # ------------------------------------------------------------------ 主窗与托盘
     def _on_main_closing(self) -> bool:
-        if self._quitting:
+        # 托盘未就绪时不做隐藏，避免窗口消失后无法找回；此时允许正常退出
+        if self._quitting or not self._tray_ready:
             return True
         self._main_visible = False
         threading.Thread(target=self._hide_main_window, daemon=True).start()
@@ -377,7 +388,7 @@ class DesktopShell:
                     def make_mode_item(mode: str, label: str) -> Any:
                         return pystray.MenuItem(
                             label,
-                            lambda icon, item, m=mode: self._set_screenshot_mode(m),
+                            _make_radio_action(self._set_screenshot_mode, mode),
                             checked=lambda item, m=mode: (
                                 screenshot_plugin.get_current_mode(self._config) == m
                             ),
@@ -404,7 +415,7 @@ class DesktopShell:
                     def make_style_item(style: str, label: str) -> Any:
                         return pystray.MenuItem(
                             label,
-                            lambda icon, item, s=style: self._set_voice_style(s),
+                            _make_radio_action(self._set_voice_style, style),
                             checked=lambda item, s=style: (
                                 voice_plugin.get_current_style(self._config) == s
                             ),
@@ -429,7 +440,11 @@ class DesktopShell:
                 menu = pystray.Menu(*menu_items)
                 icon = pystray.Icon("TopPage", image, "TopPage", menu)
                 self._tray_icon = icon
-                icon.run()
+                self._tray_ready = True
+                try:
+                    icon.run()
+                finally:
+                    self._tray_ready = False
             except Exception:
                 logger.exception("系统托盘启动失败")
 
