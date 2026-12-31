@@ -393,6 +393,11 @@ class ClipboardWatcher:
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def mark_seen(self, content: str) -> None:
+        """外部插件写入剪贴板后标记为已见，避免守护再次收录触发无意义清洗。"""
+        if content:
+            self._last_content = content
+
     def poll_once(self) -> dict[str, Any] | None:
         try:
             content = self._reader()
@@ -473,3 +478,13 @@ def stop_watcher() -> None:
 def watcher_running() -> bool:
     with _watcher_lock:
         return _watcher is not None and _watcher.is_running()
+
+
+def notify_external_copy(content: str | None) -> None:
+    """通知剪贴板守护跳过本次外部写入的内容（截图/语音插件写回时调用）。"""
+    if not content:
+        return
+    with _watcher_lock:
+        watcher = _watcher
+    if watcher is not None:
+        watcher.mark_seen(content)

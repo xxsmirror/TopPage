@@ -127,3 +127,52 @@ export interface LaunchResult {
   editor?: string;
   command?: string[];
 }
+
+export type ScreenshotMode = "auto" | "ocr" | "table" | "explain_zh";
+
+export interface LLMServiceStatus {
+  configured: boolean;
+  api_key_configured: boolean;
+  base_url: string;
+  model: string;
+  timeout_s: number;
+  proxy_enabled: boolean;
+}
+
+export interface ScreenshotPluginStatus {
+  enabled: boolean;
+  mode: ScreenshotMode;
+  default_mode: string;
+  hotkey_capture: string;
+  modes: ScreenshotMode[];
+  mode_labels: Record<ScreenshotMode, string>;
+  vision_configured: boolean;
+  vision: LLMServiceStatus;
+}
+
+export interface VoicePluginStatus {
+  enabled: boolean;
+  hotkey_record: string;
+  trigger_mode: string;
+  polish_enabled: boolean;
+  default_style: string;
+  stt_configured: boolean;
+  polish_configured: boolean;
+}
+
+export interface PluginsStatus {
+  screenshot: ScreenshotPluginStatus;
+  voice: VoicePluginStatus;
+}
+
+export interface ScreenshotTriggerResult {
+  ok: boolean;
+  cancelled?: boolean;
+  mode: ScreenshotMode;
+  error?: string;
+  content?: string;
+  title?: string;
+  note?: Note;
+  clipboard_written?: boolean;
+  duration_ms?: number;
+}

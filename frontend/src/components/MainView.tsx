@@ -17,6 +17,7 @@ import ClipboardDrawer from "./ClipboardDrawer";
 import ColdDrawer from "./ColdDrawer";
 import DraftsPanel from "./DraftsPanel";
 import PromoteConflictModal from "./PromoteConflictModal";
+import ScreenshotControl from "./ScreenshotControl";
 import SlotCard from "./SlotCard";
 import TxtImportZone from "./TxtImportZone";
 
@@ -401,6 +402,8 @@ export default function MainView() {
           </button>
 
           <TxtImportZone onImported={refreshNotes} onFeedback={showFeedback} />
+
+          <ScreenshotControl onNotesChanged={refreshNotes} onFeedback={showFeedback} />
 
           <button
             type="button"

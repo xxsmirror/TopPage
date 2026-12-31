@@ -9,8 +9,11 @@ import type {
   LaunchAction,
   LaunchResult,
   Note,
+  PluginsStatus,
   Project,
   ScanStats,
+  ScreenshotMode,
+  ScreenshotTriggerResult,
   SearchResponse,
   Slot,
 } from "./types";
@@ -234,4 +237,24 @@ export function clearClipboardHistory(): Promise<{ ok: boolean; deleted: number 
 
 export function fetchClipboardStatus(): Promise<ClipboardStatus> {
   return request<ClipboardStatus>("/api/clipboard/status");
+}
+
+export function fetchPluginsStatus(): Promise<PluginsStatus> {
+  return request<PluginsStatus>("/api/plugins/status");
+}
+
+export function triggerScreenshot(mode?: ScreenshotMode): Promise<ScreenshotTriggerResult> {
+  return request<ScreenshotTriggerResult>("/api/plugins/screenshot/trigger", {
+    method: "POST",
+    body: JSON.stringify(mode ? { mode } : {}),
+  });
+}
+
+export function setScreenshotMode(
+  mode: ScreenshotMode,
+): Promise<{ ok: boolean; mode: ScreenshotMode }> {
+  return request<{ ok: boolean; mode: ScreenshotMode }>("/api/plugins/screenshot/config", {
+    method: "POST",
+    body: JSON.stringify({ mode }),
+  });
 }

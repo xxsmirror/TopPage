@@ -18,6 +18,7 @@ logger = logging.getLogger("toppage.desktop")
 
 HOTKEY_ID = 0x544F
 CLEAN_HOTKEY_ID = 0x5450
+SCREENSHOT_HOTKEY_ID = 0x5460
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
 
@@ -134,6 +135,12 @@ class DesktopShell:
         self.hotkey_clean_paste = str(
             clipboard_cfg.get("hotkey_clean_paste", "alt+shift+v")
         )
+        screenshot_cfg = config.get("screenshot", {}) or {}
+        self.screenshot_enabled = bool(screenshot_cfg.get("enabled", True))
+        self.hotkey_capture = str(
+            screenshot_cfg.get("hotkey_capture", "alt+shift+s")
+        )
+        self._config = config
         self._clipboard_config = config
 
         self._server: Any = None
@@ -350,10 +357,38 @@ class DesktopShell:
                 draw.rectangle([14, 29, 50, 34], fill="#F3F4F6")
                 draw.rectangle([14, 40, 38, 45], fill="#F3F4F6")
 
-                menu = pystray.Menu(
+                menu_items = [
                     pystray.MenuItem("显示/隐藏主窗", self._tray_toggle, default=True),
-                    pystray.MenuItem("退出 TopPage", self._tray_quit),
-                )
+                ]
+                if self.screenshot_enabled:
+                    from .plugins import screenshot as screenshot_plugin
+
+                    def make_mode_item(mode: str, label: str) -> Any:
+                        return pystray.MenuItem(
+                            label,
+                            lambda icon, item, m=mode: self._set_screenshot_mode(m),
+                            checked=lambda item, m=mode: (
+                                screenshot_plugin.get_current_mode(self._config) == m
+                            ),
+                            radio=True,
+                        )
+
+                    menu_items.append(
+                        pystray.MenuItem("截图识别（框选）", self._tray_screenshot)
+                    )
+                    menu_items.append(
+                        pystray.MenuItem(
+                            "截图模式",
+                            pystray.Menu(
+                                *[
+                                    make_mode_item(mode, label)
+                                    for mode, label in screenshot_plugin.MODE_LABELS.items()
+                                ]
+                            ),
+                        )
+                    )
+                menu_items.append(pystray.MenuItem("退出 TopPage", self._tray_quit))
+                menu = pystray.Menu(*menu_items)
                 icon = pystray.Icon("TopPage", image, "TopPage", menu)
                 self._tray_icon = icon
                 icon.run()
@@ -367,6 +402,78 @@ class DesktopShell:
 
     def _tray_quit(self, icon: Any, item: Any) -> None:
         self.quit()
+
+    def _tray_screenshot(self, icon: Any, item: Any) -> None:
+        if not self.screenshot_enabled:
+            return
+        threading.Thread(
+            target=self._handle_screenshot_hotkey,
+            name="toppage-screenshot",
+            daemon=True,
+        ).start()
+
+    def _set_screenshot_mode(self, mode: str) -> None:
+        try:
+            from .plugins import screenshot as screenshot_plugin
+
+            resolved = screenshot_plugin.set_current_mode(mode, self._config)
+            logger.info("截图默认模式已切换为: %s", resolved)
+        except Exception as exc:
+            logger.warning("切换截图模式失败: %s", exc)
+
+    def _notify_tray(self, title: str, message: str) -> None:
+        icon = self._tray_icon
+        if icon is not None:
+            try:
+                icon.notify(message, title)
+                return
+            except Exception:
+                logger.debug("托盘气泡通知失败", exc_info=True)
+        self._beep()
+
+    def _beep(self) -> None:
+        if sys.platform != "win32":
+            return
+        try:
+            import winsound
+
+            winsound.MessageBeep(winsound.MB_OK)
+        except Exception:
+            pass
+
+    def _on_screenshot_status(self, stage: str, message: str) -> None:
+        if stage == "recognizing":
+            self._notify_tray("截图识别", message)
+        elif stage == "done":
+            self._notify_tray("截图识别完成", message)
+
+    def _handle_screenshot_hotkey(self, mode: str | None = None) -> None:
+        try:
+            from . import llm_client
+            from .plugins import screenshot as screenshot_plugin
+        except Exception:
+            logger.exception("截图插件加载失败")
+            return
+        try:
+            result = screenshot_plugin.capture_and_recognize(
+                mode=mode,
+                config=self._config,
+                on_status=self._on_screenshot_status,
+            )
+            note = result.get("note") or {}
+            logger.info(
+                "截图识别完成（mode=%s, note_id=%s）",
+                result.get("mode"),
+                note.get("id"),
+            )
+        except screenshot_plugin.CaptureCancelled:
+            logger.info("截图识别已取消")
+        except (screenshot_plugin.ScreenshotError, llm_client.LLMError) as exc:
+            logger.warning("截图识别失败: %s", exc)
+            self._notify_tray("截图识别失败", str(exc))
+        except Exception:
+            logger.exception("截图识别异常")
+            self._notify_tray("截图识别失败", "处理过程出现异常，请查看日志")
 
     # ------------------------------------------------------------------ 全局热键
     def _start_hotkey(self) -> None:
@@ -394,12 +501,20 @@ class DesktopShell:
                 clean_candidate = (clean_name, clean_modifiers, clean_vk)
             except ValueError:
                 logger.warning("忽略无效的剪贴板热键配置: %s", clean_name)
+        screenshot_candidate: tuple[str, int, int] | None = None
+        capture_name = (self.hotkey_capture or "").strip()
+        if capture_name and self.screenshot_enabled:
+            try:
+                capture_modifiers, capture_vk = parse_hotkey(capture_name)
+                screenshot_candidate = (capture_name, capture_modifiers, capture_vk)
+            except ValueError:
+                logger.warning("忽略无效的截图热键配置: %s", capture_name)
         if not candidates:
             logger.warning("未配置可用的全局热键")
             return
         threading.Thread(
             target=self._hotkey_loop,
-            args=(candidates, clean_candidate),
+            args=(candidates, clean_candidate, screenshot_candidate),
             name="toppage-hotkey",
             daemon=True,
         ).start()
@@ -408,6 +523,7 @@ class DesktopShell:
         self,
         candidates: list[tuple[str, int, int]],
         clean_candidate: tuple[str, int, int] | None = None,
+        screenshot_candidate: tuple[str, int, int] | None = None,
     ) -> None:
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
@@ -451,7 +567,20 @@ class DesktopShell:
                 clean_registered = True
             else:
                 logger.warning("剪贴板清洗热键注册失败（可能被占用）: %s", name)
-        if not registered and not clean_registered:
+        screenshot_registered = False
+        if screenshot_candidate is not None:
+            name, modifiers, vk = screenshot_candidate
+            if user32.RegisterHotKey(
+                None,
+                SCREENSHOT_HOTKEY_ID,
+                modifiers | MOD_NOREPEAT,
+                vk,
+            ):
+                logger.info("截图识别热键已生效: %s", name)
+                screenshot_registered = True
+            else:
+                logger.warning("截图识别热键注册失败（可能被占用）: %s", name)
+        if not registered and not clean_registered and not screenshot_registered:
             logger.warning("所有全局热键均注册失败，主窗口呼出/隐藏仅可通过托盘操作")
             self._hotkey_thread_id = None
             return
@@ -470,11 +599,19 @@ class DesktopShell:
                         name="toppage-clean-paste",
                         daemon=True,
                     ).start()
+                elif hotkey_id == SCREENSHOT_HOTKEY_ID:
+                    threading.Thread(
+                        target=self._handle_screenshot_hotkey,
+                        name="toppage-screenshot",
+                        daemon=True,
+                    ).start()
         finally:
             if registered:
                 user32.UnregisterHotKey(None, HOTKEY_ID)
             if clean_registered:
                 user32.UnregisterHotKey(None, CLEAN_HOTKEY_ID)
+            if screenshot_registered:
+                user32.UnregisterHotKey(None, SCREENSHOT_HOTKEY_ID)
             self._hotkey_thread_id = None
 
     def _handle_clean_paste(self) -> None:
