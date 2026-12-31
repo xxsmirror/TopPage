@@ -7,11 +7,12 @@ from pydantic import BaseModel
 
 from .. import llm_client
 from ..config import load_config
-from ..plugins import screenshot
+from ..plugins import screenshot, voice
 
 router = APIRouter(prefix="/api/plugins", tags=["plugins"])
 
 ScreenshotMode = Literal["auto", "ocr", "table", "explain_zh"]
+VoiceStyle = Literal["clean", "en", "bullet"]
 
 
 class ScreenshotTriggerRequest(BaseModel):
@@ -20,6 +21,11 @@ class ScreenshotTriggerRequest(BaseModel):
 
 class ScreenshotConfigRequest(BaseModel):
     mode: ScreenshotMode
+
+
+class VoiceConfigRequest(BaseModel):
+    style: VoiceStyle | None = None
+    polish_enabled: bool | None = None
 
 
 @router.post("/screenshot/trigger")
@@ -53,14 +59,37 @@ def configure_screenshot(payload: ScreenshotConfigRequest):
     return {"ok": True, "mode": mode}
 
 
+@router.post("/voice/config")
+def configure_voice(payload: VoiceConfigRequest):
+    config = load_config()
+    try:
+        if payload.style is not None:
+            voice.set_current_style(payload.style, config)
+        if payload.polish_enabled is not None:
+            voice.set_polish_enabled(payload.polish_enabled)
+    except voice.VoiceError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "ok": True,
+        "style": voice.get_current_style(config),
+        "polish_enabled": voice.get_polish_enabled(config),
+    }
+
+
 @router.get("/status")
 def plugins_status():
     config = load_config()
     screenshot_cfg = config.get("screenshot", {}) or {}
-    voice_cfg = config.get("voice", {}) or {}
     vision_status = llm_client.pool_status("vision", config)
     stt_status = llm_client.pool_status("stt", config)
     fast_text_status = llm_client.pool_status("fast_text", config)
+    voice_status = voice.get_status(config)
+    voice_status.update(
+        {
+            "stt_configured": stt_status["configured"],
+            "polish_configured": fast_text_status["configured"],
+        }
+    )
     return {
         "screenshot": {
             "enabled": bool(screenshot_cfg.get("enabled", True)),
@@ -76,13 +105,5 @@ def plugins_status():
             "vision_configured": vision_status["configured"],
             "vision": vision_status,
         },
-        "voice": {
-            "enabled": bool(voice_cfg.get("enabled", True)),
-            "hotkey_record": str(voice_cfg.get("hotkey_record", "alt+r")),
-            "trigger_mode": str(voice_cfg.get("trigger_mode", "hold")),
-            "polish_enabled": bool(voice_cfg.get("polish_enabled", True)),
-            "default_style": str(voice_cfg.get("default_style", "clean")),
-            "stt_configured": stt_status["configured"],
-            "polish_configured": fast_text_status["configured"],
-        },
+        "voice": voice_status,
     }

@@ -19,6 +19,7 @@ logger = logging.getLogger("toppage.desktop")
 HOTKEY_ID = 0x544F
 CLEAN_HOTKEY_ID = 0x5450
 SCREENSHOT_HOTKEY_ID = 0x5460
+VOICE_HOTKEY_ID = 0x5470
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
 
@@ -140,6 +141,13 @@ class DesktopShell:
         self.hotkey_capture = str(
             screenshot_cfg.get("hotkey_capture", "alt+shift+s")
         )
+        voice_cfg = config.get("voice", {}) or {}
+        self.voice_enabled = bool(voice_cfg.get("enabled", True))
+        self.hotkey_record = str(voice_cfg.get("hotkey_record", "alt+r"))
+        voice_trigger_mode = str(voice_cfg.get("trigger_mode", "hold")).strip().lower()
+        self.voice_trigger_mode = (
+            voice_trigger_mode if voice_trigger_mode in ("hold", "toggle") else "hold"
+        )
         self._config = config
         self._clipboard_config = config
 
@@ -155,6 +163,9 @@ class DesktopShell:
         self._drop_registered = False
         self._tray_icon: Any = None
         self._hotkey_thread_id: int | None = None
+        self._voice_lock = threading.Lock()
+        self._voice_recording = False
+        self._voice_stop_event: threading.Event | None = None
 
     # ------------------------------------------------------------------ 启动
     def run(self) -> None:
@@ -387,6 +398,33 @@ class DesktopShell:
                             ),
                         )
                     )
+                if self.voice_enabled:
+                    from .plugins import voice as voice_plugin
+
+                    def make_style_item(style: str, label: str) -> Any:
+                        return pystray.MenuItem(
+                            label,
+                            lambda icon, item, s=style: self._set_voice_style(s),
+                            checked=lambda item, s=style: (
+                                voice_plugin.get_current_style(self._config) == s
+                            ),
+                            radio=True,
+                        )
+
+                    menu_items.append(
+                        pystray.MenuItem("语音输入（开始/停止）", self._tray_voice)
+                    )
+                    menu_items.append(
+                        pystray.MenuItem(
+                            "语音洗稿风格",
+                            pystray.Menu(
+                                *[
+                                    make_style_item(style, label)
+                                    for style, label in voice_plugin.STYLE_LABELS.items()
+                                ]
+                            ),
+                        )
+                    )
                 menu_items.append(pystray.MenuItem("退出 TopPage", self._tray_quit))
                 menu = pystray.Menu(*menu_items)
                 icon = pystray.Icon("TopPage", image, "TopPage", menu)
@@ -420,6 +458,20 @@ class DesktopShell:
             logger.info("截图默认模式已切换为: %s", resolved)
         except Exception as exc:
             logger.warning("切换截图模式失败: %s", exc)
+
+    def _tray_voice(self, icon: Any, item: Any) -> None:
+        if not self.voice_enabled:
+            return
+        self._toggle_voice_recording()
+
+    def _set_voice_style(self, style: str) -> None:
+        try:
+            from .plugins import voice as voice_plugin
+
+            resolved = voice_plugin.set_current_style(style, self._config)
+            logger.info("语音洗稿风格已切换为: %s", resolved)
+        except Exception as exc:
+            logger.warning("切换语音洗稿风格失败: %s", exc)
 
     def _notify_tray(self, title: str, message: str) -> None:
         icon = self._tray_icon
@@ -475,6 +527,100 @@ class DesktopShell:
             logger.exception("截图识别异常")
             self._notify_tray("截图识别失败", "处理过程出现异常，请查看日志")
 
+    def _on_voice_status(self, stage: str, message: str) -> None:
+        if stage == "recording":
+            self._beep()
+        elif stage == "done":
+            self._notify_tray("语音输入完成", message)
+
+    def _toggle_voice_recording(self) -> None:
+        with self._voice_lock:
+            if self._voice_recording:
+                stop_event = self._voice_stop_event
+                if stop_event is not None:
+                    stop_event.set()
+                return
+            stop_event = threading.Event()
+            self._voice_stop_event = stop_event
+            self._voice_recording = True
+        threading.Thread(
+            target=self._run_voice_recording,
+            args=(stop_event, None),
+            name="toppage-voice",
+            daemon=True,
+        ).start()
+
+    def _on_voice_hotkey(self, vk: int) -> None:
+        if not self.voice_enabled:
+            return
+        if self.voice_trigger_mode == "toggle":
+            self._toggle_voice_recording()
+            return
+        with self._voice_lock:
+            if self._voice_recording:
+                return
+            self._voice_recording = True
+            self._voice_stop_event = None
+        threading.Thread(
+            target=self._run_voice_recording,
+            args=(None, vk),
+            name="toppage-voice",
+            daemon=True,
+        ).start()
+
+    def _run_voice_recording(
+        self,
+        stop_event: threading.Event | None = None,
+        vk: int | None = None,
+    ) -> None:
+        try:
+            from . import llm_client
+            from .plugins import voice as voice_plugin
+        except Exception:
+            logger.exception("语音插件加载失败")
+            self._reset_voice_state()
+            return
+        try:
+            key_pressed = (lambda: voice_plugin.is_key_down(vk)) if vk else None
+            result = voice_plugin.record_and_process(
+                config=self._config,
+                stop_event=stop_event,
+                key_pressed=key_pressed,
+                on_status=self._on_voice_status,
+            )
+            note = result.get("note") or {}
+            logger.info(
+                "语音输入完成（style=%s, polished=%s, pasted=%s, note_id=%s）",
+                result.get("style"),
+                result.get("polished"),
+                result.get("pasted"),
+                note.get("id"),
+            )
+        except voice_plugin.VoiceTooShort as exc:
+            logger.info("语音录音过短已丢弃: %s", exc)
+            self._notify_tray("语音输入", "录音过短，已丢弃")
+        except (voice_plugin.VoiceError, llm_client.LLMError) as exc:
+            logger.warning("语音输入失败: %s", exc)
+            self._notify_tray("语音输入失败", str(exc))
+        except Exception:
+            logger.exception("语音输入异常")
+            self._notify_tray("语音输入失败", "处理过程出现异常，请查看日志")
+        finally:
+            self._reset_voice_state()
+
+    def _reset_voice_state(self) -> None:
+        with self._voice_lock:
+            self._voice_recording = False
+            self._voice_stop_event = None
+
+    def _stop_voice_recording(self) -> None:
+        with self._voice_lock:
+            stop_event = self._voice_stop_event
+            self._voice_recording = False
+            self._voice_stop_event = None
+        if stop_event is not None:
+            stop_event.set()
+
     # ------------------------------------------------------------------ 全局热键
     def _start_hotkey(self) -> None:
         if sys.platform != "win32":
@@ -509,12 +655,20 @@ class DesktopShell:
                 screenshot_candidate = (capture_name, capture_modifiers, capture_vk)
             except ValueError:
                 logger.warning("忽略无效的截图热键配置: %s", capture_name)
+        voice_candidate: tuple[str, int, int] | None = None
+        record_name = (self.hotkey_record or "").strip()
+        if record_name and self.voice_enabled:
+            try:
+                record_modifiers, record_vk = parse_hotkey(record_name)
+                voice_candidate = (record_name, record_modifiers, record_vk)
+            except ValueError:
+                logger.warning("忽略无效的语音热键配置: %s", record_name)
         if not candidates:
             logger.warning("未配置可用的全局热键")
             return
         threading.Thread(
             target=self._hotkey_loop,
-            args=(candidates, clean_candidate, screenshot_candidate),
+            args=(candidates, clean_candidate, screenshot_candidate, voice_candidate),
             name="toppage-hotkey",
             daemon=True,
         ).start()
@@ -524,6 +678,7 @@ class DesktopShell:
         candidates: list[tuple[str, int, int]],
         clean_candidate: tuple[str, int, int] | None = None,
         screenshot_candidate: tuple[str, int, int] | None = None,
+        voice_candidate: tuple[str, int, int] | None = None,
     ) -> None:
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
@@ -580,7 +735,25 @@ class DesktopShell:
                 screenshot_registered = True
             else:
                 logger.warning("截图识别热键注册失败（可能被占用）: %s", name)
-        if not registered and not clean_registered and not screenshot_registered:
+        voice_registered = False
+        if voice_candidate is not None:
+            name, modifiers, vk = voice_candidate
+            if user32.RegisterHotKey(
+                None,
+                VOICE_HOTKEY_ID,
+                modifiers | MOD_NOREPEAT,
+                vk,
+            ):
+                logger.info("语音输入热键已生效: %s", name)
+                voice_registered = True
+            else:
+                logger.warning("语音输入热键注册失败（可能被占用）: %s", name)
+        if (
+            not registered
+            and not clean_registered
+            and not screenshot_registered
+            and not voice_registered
+        ):
             logger.warning("所有全局热键均注册失败，主窗口呼出/隐藏仅可通过托盘操作")
             self._hotkey_thread_id = None
             return
@@ -605,6 +778,9 @@ class DesktopShell:
                         name="toppage-screenshot",
                         daemon=True,
                     ).start()
+                elif hotkey_id == VOICE_HOTKEY_ID:
+                    voice_vk = voice_candidate[2] if voice_candidate is not None else 0
+                    self._on_voice_hotkey(voice_vk)
         finally:
             if registered:
                 user32.UnregisterHotKey(None, HOTKEY_ID)
@@ -612,6 +788,8 @@ class DesktopShell:
                 user32.UnregisterHotKey(None, CLEAN_HOTKEY_ID)
             if screenshot_registered:
                 user32.UnregisterHotKey(None, SCREENSHOT_HOTKEY_ID)
+            if voice_registered:
+                user32.UnregisterHotKey(None, VOICE_HOTKEY_ID)
             self._hotkey_thread_id = None
 
     def _handle_clean_paste(self) -> None:
@@ -746,6 +924,7 @@ class DesktopShell:
             return
         self._quitting = True
         logger.info("正在退出 TopPage…")
+        self._stop_voice_recording()
         self._stop_hotkey()
         self._stop_clipboard_watcher()
         tray = self._tray_icon
@@ -773,6 +952,7 @@ class DesktopShell:
 
     def _shutdown(self) -> None:
         self._quitting = True
+        self._stop_voice_recording()
         self._stop_hotkey()
         self._stop_clipboard_watcher()
         tray = self._tray_icon

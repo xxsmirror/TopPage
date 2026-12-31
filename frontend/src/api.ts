@@ -16,6 +16,8 @@ import type {
   ScreenshotTriggerResult,
   SearchResponse,
   Slot,
+  VoiceConfigResult,
+  VoiceStyle,
 } from "./types";
 
 export class ApiError extends Error {
@@ -256,5 +258,15 @@ export function setScreenshotMode(
   return request<{ ok: boolean; mode: ScreenshotMode }>("/api/plugins/screenshot/config", {
     method: "POST",
     body: JSON.stringify({ mode }),
+  });
+}
+
+export function setVoiceConfig(payload: {
+  style?: VoiceStyle;
+  polish_enabled?: boolean;
+}): Promise<VoiceConfigResult> {
+  return request<VoiceConfigResult>("/api/plugins/voice/config", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }

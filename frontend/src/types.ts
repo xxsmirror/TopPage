@@ -173,14 +173,28 @@ export interface ScreenshotPluginStatus {
   vision: LLMServiceStatus;
 }
 
+export type VoiceStyle = "clean" | "en" | "bullet";
+
 export interface VoicePluginStatus {
   enabled: boolean;
   hotkey_record: string;
   trigger_mode: string;
+  max_duration_s: number;
+  min_duration_ms: number;
   polish_enabled: boolean;
   default_style: string;
+  style: VoiceStyle;
+  styles: VoiceStyle[];
+  style_labels: Record<VoiceStyle, string>;
+  auto_paste: boolean;
   stt_configured: boolean;
   polish_configured: boolean;
+}
+
+export interface VoiceConfigResult {
+  ok: boolean;
+  style: VoiceStyle;
+  polish_enabled: boolean;
 }
 
 export interface PluginsStatus {

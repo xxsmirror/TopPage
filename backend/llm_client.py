@@ -5,7 +5,7 @@ import os
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -318,15 +318,15 @@ def _pick_candidates(
         return healthy
 
 
-def call_chat_completion(
+def _post_with_pool(
     pool: str,
-    messages: list[dict[str, Any]],
     *,
-    config: dict[str, Any] | None = None,
-    client: Any = None,
-    temperature: float = 0.0,
-    max_tokens: int | None = None,
+    config: dict[str, Any] | None,
+    client: Any,
+    send: Callable[[Any, dict[str, Any]], Any],
+    parse: Callable[[Any, dict[str, Any]], str],
 ) -> str:
+    """在指定能力池内按策略轮询/回退，统一处理超时、冷却与响应解析。"""
     pool_cfg = ensure_pool_ready(pool, config)
     label = pool_cfg["label"]
     strategy = pool_cfg["strategy"]
@@ -347,28 +347,13 @@ def call_chat_completion(
             if owns_client and http_client is None:
                 http_client = _create_http_client(endpoint["timeout_s"], pool_cfg["proxy"])
 
-            payload: dict[str, Any] = {
-                "model": endpoint["model"],
-                "messages": messages,
-                "temperature": temperature,
-            }
-            if max_tokens is not None:
-                payload["max_tokens"] = int(max_tokens)
-            payload.update(endpoint["extra_params"])
-            headers = {
-                "Authorization": f"Bearer {endpoint['api_key']}",
-                "Content-Type": "application/json",
-            }
-            url = f"{endpoint['base_url']}/chat/completions"
-            timeout_s = endpoint["timeout_s"]
-
             try:
-                response = http_client.post(
-                    url, json=payload, headers=headers, timeout=timeout_s
-                )
+                response = send(http_client, endpoint)
             except httpx.TimeoutException:
                 _mark_cooldown(pool, endpoint["key"], cooldown_s)
-                last_errors.append(f"{endpoint['name']}: 请求超时（{timeout_s:g}s）")
+                last_errors.append(
+                    f"{endpoint['name']}: 请求超时（{endpoint['timeout_s']:g}s）"
+                )
                 continue
             except httpx.NetworkError as exc:
                 _mark_cooldown(pool, endpoint["key"], cooldown_s)
@@ -397,7 +382,7 @@ def call_chat_completion(
                     f"{label}返回了无法解析的响应（节点 {endpoint['name']}）"
                 ) from exc
             try:
-                content = _extract_content(data)
+                content = parse(data, endpoint)
             except LLMRequestError as exc:
                 raise LLMRequestError(f"{label}{exc}（节点 {endpoint['name']}）") from exc
             if pool_cfg["strip_think_tags"]:
@@ -415,6 +400,116 @@ def call_chat_completion(
     if cooldown_s > 0:
         raise LLMRequestError(f"所有{label}节点均调用失败并已标记冷却：{detail}")
     raise LLMRequestError(f"所有{label}节点均调用失败：{detail}")
+
+
+def call_chat_completion(
+    pool: str,
+    messages: list[dict[str, Any]],
+    *,
+    config: dict[str, Any] | None = None,
+    client: Any = None,
+    temperature: float = 0.0,
+    max_tokens: int | None = None,
+) -> str:
+    def send(http_client: Any, endpoint: dict[str, Any]) -> Any:
+        payload: dict[str, Any] = {
+            "model": endpoint["model"],
+            "messages": messages,
+            "temperature": temperature,
+        }
+        if max_tokens is not None:
+            payload["max_tokens"] = int(max_tokens)
+        payload.update(endpoint["extra_params"])
+        headers = {
+            "Authorization": f"Bearer {endpoint['api_key']}",
+            "Content-Type": "application/json",
+        }
+        url = f"{endpoint['base_url']}/chat/completions"
+        return http_client.post(
+            url, json=payload, headers=headers, timeout=endpoint["timeout_s"]
+        )
+
+    def parse(data: Any, _endpoint: dict[str, Any]) -> str:
+        return _extract_content(data)
+
+    return _post_with_pool(pool, config=config, client=client, send=send, parse=parse)
+
+
+def _extract_transcript(data: Any) -> str:
+    if isinstance(data, dict):
+        text = data.get("text")
+        if isinstance(text, str) and text.strip():
+            return text
+    raise LLMRequestError("响应缺少转录文本")
+
+
+def _flatten_form_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def transcribe_audio(
+    audio_bytes: bytes,
+    *,
+    filename: str = "audio.wav",
+    mime: str = "audio/wav",
+    language: str | None = None,
+    config: dict[str, Any] | None = None,
+    client: Any = None,
+) -> str:
+    """调用 llm.stt 能力池把 WAV 音频转录为文本（OpenAI 兼容 multipart 协议）。"""
+    if not audio_bytes:
+        raise LLMRequestError("录音数据为空")
+
+    def send(http_client: Any, endpoint: dict[str, Any]) -> Any:
+        form: dict[str, str] = {
+            "model": endpoint["model"],
+            "response_format": "json",
+        }
+        if language:
+            form["language"] = language
+        for key, value in endpoint["extra_params"].items():
+            if isinstance(value, (str, int, float, bool)):
+                form[str(key)] = _flatten_form_value(value)
+        headers = {"Authorization": f"Bearer {endpoint['api_key']}"}
+        url = f"{endpoint['base_url']}/audio/transcriptions"
+        files = {"file": (filename, audio_bytes, mime)}
+        return http_client.post(
+            url,
+            data=form,
+            files=files,
+            headers=headers,
+            timeout=endpoint["timeout_s"],
+        )
+
+    def parse(data: Any, _endpoint: dict[str, Any]) -> str:
+        return _extract_transcript(data)
+
+    return _post_with_pool("stt", config=config, client=client, send=send, parse=parse)
+
+
+def polish_text(
+    text: str,
+    system_prompt: str,
+    *,
+    config: dict[str, Any] | None = None,
+    client: Any = None,
+    max_tokens: int = 1024,
+) -> str:
+    """调用 llm.fast_text 能力池对转录文本做洗稿，返回清理后的成品文本。"""
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": text},
+    ]
+    return call_chat_completion(
+        "fast_text",
+        messages,
+        config=config,
+        client=client,
+        temperature=0.0,
+        max_tokens=max_tokens,
+    )
 
 
 def vision_recognize(
