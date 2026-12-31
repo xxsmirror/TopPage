@@ -1,0 +1,38 @@
+server:
+  host: "127.0.0.1"
+  port: 18420
+
+database:
+  path: "data/toppage.db"
+
+scanner:
+  # 替换为你本机实际存放项目的根目录列表
+  scan_roots:
+    - "E:/Space"
+  # 强制跳过，严防垃圾文件污染索引
+  ignore_dirs:
+    - ".git"
+    - "node_modules"
+    - "__pycache__"
+    - ".venv"
+    - "venv"
+    - "dist"
+    - "build"
+    - ".pytest_cache"
+    - "data"
+  # 每个项目下仅索引这些人类可读核心文档（配合 mtime 增量更新）
+  index_filenames:
+    - "README.md"
+    - "spec.md"
+    - "AGENTS.md"
+    - "HANDOFF.md"
+  max_file_size_kb: 256
+
+desktop:
+  hotkey_toggle: "alt+space"
+  window_width: 1120
+  window_height: 740
+
+launcher:
+  editor_cmd: "code"      # VS Code CLI
+  conda_exe: "conda"      # 如不在 PATH 中可填绝对路径
