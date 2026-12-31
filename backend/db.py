@@ -85,6 +85,34 @@ CREATE INDEX IF NOT EXISTS idx_clipboard_history_hash
     ON clipboard_history (content_hash);
 CREATE INDEX IF NOT EXISTS idx_clipboard_history_created
     ON clipboard_history (created_at DESC);
+
+-- 7. 知识文档总表（本地白名单文档 + 联网调研报告 + 网页对比表）
+CREATE TABLE IF NOT EXISTS knowledge_docs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_type        TEXT NOT NULL
+                    CHECK (doc_type IN ('local_doc', 'web_report', 'web_compare')),
+    title           TEXT NOT NULL,
+    path            TEXT NOT NULL UNIQUE,
+    source_meta     TEXT NOT NULL DEFAULT '{}',
+    mtime           REAL NOT NULL DEFAULT 0,
+    file_size       INTEGER NOT NULL DEFAULT 0,
+    chunk_count     INTEGER NOT NULL DEFAULT 0,
+    updated_at      TEXT NOT NULL
+);
+
+-- 8. 文档分块表（精确定位到 PDF 页码或文本段落）
+CREATE TABLE IF NOT EXISTS doc_chunks (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id          INTEGER NOT NULL REFERENCES knowledge_docs(id) ON DELETE CASCADE,
+    chunk_index     INTEGER NOT NULL,
+    locator         TEXT NOT NULL DEFAULT '',
+    content         TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_type
+    ON knowledge_docs (doc_type);
+CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc
+    ON doc_chunks (doc_id, chunk_index);
 """
 
 

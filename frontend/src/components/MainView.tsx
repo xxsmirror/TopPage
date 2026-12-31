@@ -7,6 +7,7 @@ import {
   fetchNotes,
   fetchSlots,
   launchProject,
+  openKnowledgeDoc,
   promoteProject,
   scanProjects,
   searchEntities,
@@ -27,6 +28,7 @@ const ENTITY_BADGE: Record<SearchResult["entity_type"], { label: string; classNa
   conda: { label: "Conda", className: "border-line text-muted" },
   file: { label: "文档", className: "border-line text-muted" },
   clipboard: { label: "剪贴板", className: "border-line text-ink" },
+  doc_chunk: { label: "知识库", className: "border-accent text-accent" },
 };
 
 async function copyText(text: string): Promise<boolean> {
@@ -202,6 +204,16 @@ export default function MainView() {
     }
   };
 
+  const handleSearchOpenDoc = async (docId: number) => {
+    try {
+      await openKnowledgeDoc(docId);
+      setDropdownOpen(false);
+      showFeedback("已调用系统默认程序打开文档");
+    } catch (error) {
+      showFeedback(errorMessage(error));
+    }
+  };
+
   const handleSearchCopyClipboard = async (entryId: number) => {
     try {
       const entry = await fetchClipboardEntry(entryId);
@@ -308,7 +320,7 @@ export default function MainView() {
                   setDropdownOpen(true);
                 }
               }}
-              placeholder="搜索项目 / Conda 环境 / 历史草稿 / 文档..."
+              placeholder="搜索项目 / Conda 环境 / 历史草稿 / 知识库..."
               className="h-[38px] w-full rounded border border-line bg-inset px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
             />
             {dropdownOpen && searchQuery.trim() ? (
@@ -337,6 +349,11 @@ export default function MainView() {
                         <span className="truncate text-sm font-medium text-ink">
                           {result.title || "（无标题）"}
                         </span>
+                        {result.locator ? (
+                          <span className="shrink-0 rounded border border-line bg-card px-1 font-mono text-[10px] text-muted">
+                            {result.locator}
+                          </span>
+                        ) : null}
                       </div>
                       {result.snippet ? (
                         <p className="mt-1 line-clamp-2 break-all text-xs text-muted">
@@ -386,6 +403,15 @@ export default function MainView() {
                         复制
                       </button>
                     ) : null}
+                    {result.entity_type === "doc_chunk" && result.doc_id ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleSearchOpenDoc(result.doc_id as number)}
+                        className="shrink-0 rounded border border-accent bg-card px-2 py-1 text-[11px] font-medium text-accent hover:bg-inset"
+                      >
+                        打开文件
+                      </button>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -417,7 +443,7 @@ export default function MainView() {
                 : "border-line bg-card text-muted hover:border-accent hover:text-ink"
             }`}
           >
-            项目库 / Conda
+            冷库 / 知识库
           </button>
 
           <button

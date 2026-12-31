@@ -52,10 +52,39 @@ export interface Note {
 }
 
 export interface SearchResult {
-  entity_type: "project" | "note" | "file" | "conda" | "clipboard";
+  entity_type: "project" | "note" | "file" | "conda" | "clipboard" | "doc_chunk";
   entity_id: string;
   title: string;
   snippet: string;
+  doc_id?: number;
+  locator?: string;
+  doc_type?: string;
+}
+
+export type KnowledgeDocType = "local_doc" | "web_report" | "web_compare";
+
+export interface KnowledgeDoc {
+  id: number;
+  doc_type: KnowledgeDocType;
+  title: string;
+  path: string;
+  source_meta: Record<string, unknown>;
+  mtime: number;
+  file_size: number;
+  chunk_count: number;
+  updated_at: string;
+  exists: boolean;
+}
+
+export interface KnowledgeScanStats {
+  added: number;
+  updated: number;
+  skipped: number;
+  removed: number;
+  chunks_indexed: number;
+  failed: number;
+  duration_ms: number;
+  disabled?: boolean;
 }
 
 export type ClipboardContentType = "text" | "url" | "json";

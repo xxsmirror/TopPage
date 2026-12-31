@@ -60,6 +60,15 @@ voice:
   default_style: "clean"           # clean（去口水词顺句） | en（译为地道英文） | bullet（整理为要点）
   auto_paste: true                 # 处理完自动向当前光标发送 Ctrl+V
 
+knowledge:
+  enabled: true
+  local_roots: []                  # 本地资料白名单目录，如 ["D:/Docs", "E:/Books"]
+  allowed_exts: [".md", ".txt", ".pdf", ".docx"]
+  ignore_dirs: [".git", "node_modules", "__pycache__", ".venv", "dist", "build"]
+  max_file_size_mb: 20
+  chunk_size: 1200                 # 纯文本/Word 分块字符数
+  reports_dir: "data/reports"      # 联网调研与网页对比自动落盘目录
+
 # 外部模型统一配置（OpenAI 兼容 HTTP 协议，api_key 支持 ${ENV_VAR} 环境变量引用）
 llm:
   proxy: ""                        # 全局可选代理，如 "http://127.0.0.1:7897"，留空则直连

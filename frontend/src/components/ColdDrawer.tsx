@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  deleteKnowledgeDoc,
   errorMessage,
   fetchCondaEnvs,
+  fetchKnowledgeDocs,
   fetchProjects,
   launchProject,
+  openKnowledgeDoc,
+  scanKnowledge,
   updateProject,
 } from "../api";
-import type { CondaEnv, LaunchAction, Project } from "../types";
+import type { CondaEnv, KnowledgeDoc, LaunchAction, Project } from "../types";
+
+const DOC_TYPE_LABEL: Record<KnowledgeDoc["doc_type"], string> = {
+  local_doc: "本地文档",
+  web_report: "调研报告",
+  web_compare: "网页对比",
+};
 
 interface ColdDrawerProps {
   open: boolean;
@@ -211,27 +221,33 @@ export default function ColdDrawer({
   onPromote,
   onFeedback,
 }: ColdDrawerProps) {
-  const [tab, setTab] = useState<"projects" | "conda">("projects");
+  const [tab, setTab] = useState<"projects" | "conda" | "knowledge">("projects");
   const [coldProjects, setColdProjects] = useState<Project[]>([]);
   const [condaEnvs, setCondaEnvs] = useState<CondaEnv[]>([]);
+  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDoc[]>([]);
+  const [docTypeFilter, setDocTypeFilter] = useState<"" | "local_doc" | "web_report">("");
+  const [scanningKnowledge, setScanningKnowledge] = useState(false);
+  const [knowledgeBusyId, setKnowledgeBusyId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [copiedEnv, setCopiedEnv] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      const [projects, envs] = await Promise.all([
+      const [projects, envs, docs] = await Promise.all([
         fetchProjects("cold"),
         fetchCondaEnvs(),
+        fetchKnowledgeDocs(docTypeFilter || undefined),
       ]);
       setColdProjects(projects);
       setCondaEnvs(envs);
+      setKnowledgeDocs(docs);
     } catch (error) {
       onFeedback(errorMessage(error));
     } finally {
       setLoading(false);
     }
-  }, [onFeedback]);
+  }, [docTypeFilter, onFeedback]);
 
   useEffect(() => {
     if (open) {
@@ -257,6 +273,43 @@ export default function ColdDrawer({
     }
   };
 
+  const handleScanKnowledge = async () => {
+    setScanningKnowledge(true);
+    try {
+      const stats = await scanKnowledge();
+      await reload();
+      onFeedback(
+        `知识库扫描完成：新增 ${stats.added} · 更新 ${stats.updated} · 跳过 ${stats.skipped} · 清理 ${stats.removed} · 分块 ${stats.chunks_indexed}（${Math.round(stats.duration_ms)}ms）`,
+      );
+    } catch (error) {
+      onFeedback(errorMessage(error));
+    } finally {
+      setScanningKnowledge(false);
+    }
+  };
+
+  const handleOpenDoc = async (doc: KnowledgeDoc) => {
+    try {
+      await openKnowledgeDoc(doc.id);
+      onFeedback(`已打开「${doc.title}」`);
+    } catch (error) {
+      onFeedback(errorMessage(error));
+    }
+  };
+
+  const handleDeleteDoc = async (doc: KnowledgeDoc) => {
+    setKnowledgeBusyId(doc.id);
+    try {
+      await deleteKnowledgeDoc(doc.id);
+      await reload();
+      onFeedback(`已移除索引「${doc.title}」（原文件保留）`);
+    } catch (error) {
+      onFeedback(errorMessage(error));
+    } finally {
+      setKnowledgeBusyId(null);
+    }
+  };
+
   const orphanCount = condaEnvs.filter((env) => env.is_orphan).length;
 
   return (
@@ -269,9 +322,9 @@ export default function ColdDrawer({
         <div className="flex shrink-0 items-center justify-between border-b border-line bg-card px-4 py-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
-              Projects / Conda Envs
+              Projects / Conda / Knowledge
             </p>
-            <h2 className="text-sm font-semibold text-ink">项目库与 Conda 环境</h2>
+            <h2 className="text-sm font-semibold text-ink">项目库 · Conda · 知识库</h2>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -319,6 +372,17 @@ export default function ColdDrawer({
               {orphanCount > 0 ? ` · 未绑定 ${orphanCount}` : ""}
             </span>
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("knowledge")}
+            className={`border-b-2 px-3 py-2 text-xs ${
+              tab === "knowledge"
+                ? "border-accent font-semibold text-ink"
+                : "border-transparent text-muted hover:text-ink"
+            }`}
+          >
+            知识库 <span className="font-mono text-[10px]">{knowledgeDocs.length}</span>
+          </button>
         </div>
 
         <div className="thin-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
@@ -340,58 +404,154 @@ export default function ColdDrawer({
                 ))}
               </ul>
             )
-          ) : condaEnvs.length === 0 ? (
-            <p className="rounded border border-dashed border-line bg-card px-3 py-6 text-center text-xs text-muted">
-              {loading ? "载入中…" : "尚未扫描到 Conda 环境，请先点击「扫描刷新」"}
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {condaEnvs.map((env) => (
-                <li
-                  key={env.name}
-                  className={`rounded border p-3 ${
-                    env.is_orphan
-                      ? "border-danger bg-card"
-                      : "border-line bg-card"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-mono text-xs font-semibold text-ink">
-                          {env.name}
-                        </span>
-                        {env.is_orphan ? (
-                          <span className="shrink-0 rounded border border-danger px-1 font-mono text-[10px] font-semibold text-danger">
-                            未绑定
+          ) : tab === "conda" ? (
+            condaEnvs.length === 0 ? (
+              <p className="rounded border border-dashed border-line bg-card px-3 py-6 text-center text-xs text-muted">
+                {loading ? "载入中…" : "尚未扫描到 Conda 环境，请先点击「扫描刷新」"}
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {condaEnvs.map((env) => (
+                  <li
+                    key={env.name}
+                    className={`rounded border p-3 ${
+                      env.is_orphan
+                        ? "border-danger bg-card"
+                        : "border-line bg-card"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-mono text-xs font-semibold text-ink">
+                            {env.name}
                           </span>
-                        ) : (
-                          <span className="shrink-0 rounded border border-line bg-inset px-1 font-mono text-[10px] text-muted">
-                            已绑定
-                          </span>
-                        )}
+                          {env.is_orphan ? (
+                            <span className="shrink-0 rounded border border-danger px-1 font-mono text-[10px] font-semibold text-danger">
+                              未绑定
+                            </span>
+                          ) : (
+                            <span className="shrink-0 rounded border border-line bg-inset px-1 font-mono text-[10px] text-muted">
+                              已绑定
+                            </span>
+                          )}
+                        </div>
+                        <p
+                          className="mt-1 truncate font-mono text-[10px] text-muted"
+                          title={env.path}
+                        >
+                          {env.path}
+                        </p>
                       </div>
-                      <p
-                        className="mt-1 truncate font-mono text-[10px] text-muted"
-                        title={env.path}
-                      >
-                        {env.path}
-                      </p>
+                      {env.is_orphan ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyRemove(env)}
+                          title={`conda env remove -n ${env.name} -y`}
+                          className="shrink-0 rounded border border-danger bg-card px-2 py-1 text-[11px] text-danger hover:bg-inset"
+                        >
+                          {copiedEnv === env.name ? "已复制" : "复制卸载命令"}
+                        </button>
+                      ) : null}
                     </div>
-                    {env.is_orphan ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyRemove(env)}
-                        title={`conda env remove -n ${env.name} -y`}
-                        className="shrink-0 rounded border border-danger bg-card px-2 py-1 text-[11px] text-danger hover:bg-inset"
-                      >
-                        {copiedEnv === env.name ? "已复制" : "复制卸载命令"}
-                      </button>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-line bg-card px-3 py-2">
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { value: "", label: "全部" },
+                      { value: "local_doc", label: "本地文档" },
+                      { value: "web_report", label: "调研报告" },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setDocTypeFilter(option.value)}
+                      className={`rounded border px-2 py-1 text-[11px] ${
+                        docTypeFilter === option.value
+                          ? "border-accent bg-inset font-medium text-accent"
+                          : "border-line bg-card text-muted hover:border-accent hover:text-ink"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={scanningKnowledge}
+                  onClick={() => void handleScanKnowledge()}
+                  className="rounded border border-accent bg-accent px-2 py-1 text-[11px] font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {scanningKnowledge ? "扫描中…" : "扫描本地文档"}
+                </button>
+              </div>
+
+              {knowledgeDocs.length === 0 ? (
+                <p className="rounded border border-dashed border-line bg-card px-3 py-6 text-center text-xs text-muted">
+                  {loading
+                    ? "载入中…"
+                    : "暂无已索引文档，配置 knowledge.local_roots 后点击「扫描本地文档」"}
+                </p>
+              ) : (
+                <ul className="space-y-2.5">
+                  {knowledgeDocs.map((doc) => (
+                    <li key={doc.id} className="rounded border border-line bg-card p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="truncate text-sm font-semibold text-ink"
+                              title={doc.title}
+                            >
+                              {doc.title}
+                            </span>
+                            <span className="shrink-0 rounded border border-line bg-inset px-1 font-mono text-[10px] text-muted">
+                              {DOC_TYPE_LABEL[doc.doc_type] ?? doc.doc_type}
+                            </span>
+                          </div>
+                          <p
+                            className="mt-0.5 truncate font-mono text-[10px] text-muted"
+                            title={doc.path}
+                          >
+                            {doc.path}
+                          </p>
+                          <p className="mt-1 font-mono text-[10px] text-muted">
+                            {doc.chunk_count} 块 ·{" "}
+                            {Math.max(1, Math.round(doc.file_size / 1024))} KB
+                            {doc.exists ? "" : " · 原文件已缺失"}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col gap-1">
+                          <button
+                            type="button"
+                            disabled={!doc.exists}
+                            onClick={() => void handleOpenDoc(doc)}
+                            className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            打开
+                          </button>
+                          <button
+                            type="button"
+                            disabled={knowledgeBusyId === doc.id}
+                            onClick={() => void handleDeleteDoc(doc)}
+                            className="rounded border border-danger bg-card px-2 py-1 text-[11px] text-danger hover:bg-inset disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {knowledgeBusyId === doc.id ? "处理中…" : "移除索引"}
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </div>
       </aside>

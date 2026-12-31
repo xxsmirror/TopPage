@@ -6,6 +6,8 @@ import type {
   CondaEnv,
   ConflictDetail,
   ImportTxtResult,
+  KnowledgeDoc,
+  KnowledgeScanStats,
   LaunchAction,
   LaunchResult,
   Note,
@@ -135,8 +137,51 @@ export function fetchProjects(status?: string): Promise<Project[]> {
   return request<Project[]>(`/api/projects${query}`);
 }
 
-export function searchEntities(q: string, signal?: AbortSignal): Promise<SearchResponse> {
-  return request<SearchResponse>(`/api/search?q=${encodeURIComponent(q)}`, { signal });
+export function searchEntities(
+  q: string,
+  signal?: AbortSignal,
+  scope?: "all" | "workspace" | "knowledge",
+): Promise<SearchResponse> {
+  const params = new URLSearchParams({ q });
+  if (scope) {
+    params.set("scope", scope);
+  }
+  return request<SearchResponse>(`/api/search?${params.toString()}`, { signal });
+}
+
+export function scanKnowledge(): Promise<KnowledgeScanStats> {
+  return request<KnowledgeScanStats>("/api/knowledge/scan", { method: "POST" });
+}
+
+export function fetchKnowledgeDocs(
+  doc_type?: string,
+  limit = 50,
+): Promise<KnowledgeDoc[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (doc_type) {
+    params.set("doc_type", doc_type);
+  }
+  return request<KnowledgeDoc[]>(`/api/knowledge/docs?${params.toString()}`);
+}
+
+export function openKnowledgeDoc(
+  doc_id: number,
+): Promise<{ ok: boolean; doc_id: number; path: string }> {
+  return request<{ ok: boolean; doc_id: number; path: string }>(
+    `/api/knowledge/open/${doc_id}`,
+    { method: "POST" },
+  );
+}
+
+export function deleteKnowledgeDoc(
+  doc_id: number,
+  deleteFile = false,
+): Promise<{ ok: boolean; deleted_id: number; file_deleted: boolean }> {
+  const query = deleteFile ? "?delete_file=true" : "";
+  return request<{ ok: boolean; deleted_id: number; file_deleted: boolean }>(
+    `/api/knowledge/docs/${doc_id}${query}`,
+    { method: "DELETE" },
+  );
 }
 
 export function fetchNotes(): Promise<Note[]> {
