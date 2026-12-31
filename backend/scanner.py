@@ -300,6 +300,9 @@ def scan(
     project_dirs = _scan_project_dirs(scan_roots, ignore_dirs)
     stats["projects_scanned"] = len(project_dirs)
     envs = list_conda_envs(conda_exe)
+    env_name_by_lower = (
+        {env["name"].lower(): env["name"] for env in envs} if envs is not None else {}
+    )
     now = now_iso()
 
     db.init_db(db_path)
@@ -308,6 +311,8 @@ def scan(
             for project_dir in project_dirs:
                 git_branch = read_git_branch(project_dir)
                 conda_env = read_conda_env(project_dir)
+                if not conda_env:
+                    conda_env = env_name_by_lower.get(project_dir.name.lower(), "")
                 project_id, created = _upsert_project(
                     conn, project_dir, conda_env, git_branch, now
                 )

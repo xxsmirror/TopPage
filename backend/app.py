@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import mimetypes
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+# 修复 Windows 注册表导致 .js 被识别为 text/plain，避免 Vite 模块脚本被浏览器拦截
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("application/javascript", ".mjs")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
+
+from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -25,6 +32,11 @@ app.include_router(slots.router)
 app.include_router(projects.router)
 app.include_router(notes.router)
 app.include_router(search.router)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(status_code=204)
 
 
 @app.get("/api/health")

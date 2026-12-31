@@ -1,0 +1,80 @@
+export interface SubAction {
+  project_id: number;
+  name: string;
+  path: string;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  path: string;
+  conda_env: string;
+  status: "active" | "cold" | "archived";
+  slot_index: number | null;
+  anchor_note: string;
+  port: number | null;
+  start_cmd: string;
+  sub_actions: SubAction[];
+  tags: string;
+  git_branch: string;
+  git_dirty: number;
+  last_active_at: string | null;
+  updated_at: string;
+}
+
+export interface Slot {
+  slot_index: number;
+  project: Project | null;
+  port_alive: boolean;
+}
+
+export interface SlotSummary {
+  slot_index: number;
+  project_id: number | null;
+  name: string | null;
+  path: string | null;
+}
+
+export interface ConflictDetail {
+  message: string;
+  slots: SlotSummary[];
+}
+
+export interface Note {
+  id: number;
+  project_id: number | null;
+  title: string;
+  content: string;
+  is_pinned: boolean;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SearchResult {
+  entity_type: "project" | "note" | "file" | "conda";
+  entity_id: string;
+  title: string;
+  snippet: string;
+}
+
+export interface SearchResponse {
+  query: string;
+  mode: string;
+  results: SearchResult[];
+}
+
+export interface ScanStats {
+  projects_scanned: number;
+  projects_created: number;
+  projects_updated: number;
+  files_indexed: number;
+  files_skipped: number;
+  files_removed: number;
+  conda_envs: number;
+}
+
+export interface ImportTxtResult {
+  imported: number;
+  notes: Note[];
+}

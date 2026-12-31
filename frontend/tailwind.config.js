@@ -4,15 +4,31 @@ export default {
   theme: {
     extend: {
       colors: {
-        paper: "var(--paper)",
-        card: "var(--card)",
-        ink: "var(--ink)",
-        muted: "var(--muted)",
-        line: "var(--line)",
-        accent: "var(--accent)",
+        canvas: "var(--bg-canvas)",
+        card: "var(--bg-card)",
+        inset: "var(--bg-inset)",
+        line: "var(--border-line)",
+        ink: "var(--text-primary)",
+        muted: "var(--text-secondary)",
+        accent: "var(--accent-orange)",
+        alive: "var(--led-alive)",
+        dead: "var(--led-dead)",
+        danger: "var(--danger)",
       },
-      boxShadow: {
-        paper: "0 1px 2px rgba(36, 33, 30, 0.04), 0 8px 24px rgba(36, 33, 30, 0.05)",
+      borderRadius: {
+        DEFAULT: "6px",
+        md: "6px",
+        lg: "6px",
+        xl: "6px",
+      },
+      fontFamily: {
+        mono: [
+          '"Cascadia Mono"',
+          '"JetBrains Mono"',
+          "Consolas",
+          "ui-monospace",
+          "monospace",
+        ],
       },
     },
   },

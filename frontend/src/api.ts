@@ -1,0 +1,170 @@
+import type {
+  ConflictDetail,
+  ImportTxtResult,
+  Note,
+  Project,
+  ScanStats,
+  SearchResponse,
+  Slot,
+} from "./types";
+
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(status: number, detail: unknown) {
+    super(typeof detail === "string" ? detail : `请求失败 (${status})`);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: HeadersInit = {
+    ...(init?.body ? { "Content-Type": "application/json" } : {}),
+    ...(init?.headers ?? {}),
+  };
+  const response = await fetch(path, { ...init, headers });
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!response.ok) {
+    const detail =
+      data && typeof data === "object" && "detail" in data
+        ? (data as { detail: unknown }).detail
+        : data;
+    throw new ApiError(response.status, detail ?? response.statusText);
+  }
+  return data as T;
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (typeof error.detail === "string") {
+      return error.detail;
+    }
+    if (error.detail && typeof error.detail === "object" && "message" in error.detail) {
+      const message = (error.detail as { message?: unknown }).message;
+      if (typeof message === "string") {
+        return message;
+      }
+    }
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "未知错误";
+}
+
+export function extractConflictDetail(error: unknown): ConflictDetail | null {
+  if (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.detail &&
+    typeof error.detail === "object"
+  ) {
+    const detail = error.detail as Partial<ConflictDetail>;
+    if (typeof detail.message === "string" && Array.isArray(detail.slots)) {
+      return detail as ConflictDetail;
+    }
+  }
+  return null;
+}
+
+export function fetchSlots(): Promise<Slot[]> {
+  return request<Slot[]>("/api/slots");
+}
+
+export function promoteProject(
+  project_id: number,
+  mode: "replace" | "merge",
+  target_slot?: number,
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>("/api/slots/promote", {
+    method: "POST",
+    body: JSON.stringify({
+      project_id,
+      mode,
+      ...(target_slot !== undefined ? { target_slot } : {}),
+    }),
+  });
+}
+
+export function demoteProject(project_id: number): Promise<{ ok: boolean; project: Project }> {
+  return request<{ ok: boolean; project: Project }>("/api/slots/demote", {
+    method: "POST",
+    body: JSON.stringify({ project_id }),
+  });
+}
+
+export function updateProject(
+  project_id: number,
+  payload: Partial<Pick<Project, "name" | "conda_env" | "anchor_note" | "port" | "start_cmd" | "tags" | "git_branch">>,
+): Promise<Project> {
+  return request<Project>(`/api/projects/${project_id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function scanProjects(): Promise<ScanStats> {
+  return request<ScanStats>("/api/projects/scan", { method: "POST" });
+}
+
+export function searchEntities(q: string): Promise<SearchResponse> {
+  return request<SearchResponse>(`/api/search?q=${encodeURIComponent(q)}`);
+}
+
+export function fetchNotes(): Promise<Note[]> {
+  return request<Note[]>("/api/notes");
+}
+
+export function fetchNote(note_id: number): Promise<Note> {
+  return request<Note>(`/api/notes/${note_id}`);
+}
+
+export function createNote(payload: {
+  content: string;
+  title?: string;
+  project_id?: number | null;
+  is_pinned?: boolean;
+  source?: string;
+}): Promise<Note> {
+  return request<Note>("/api/notes", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateNote(
+  note_id: number,
+  payload: Partial<Pick<Note, "title" | "content" | "is_pinned" | "project_id">>,
+): Promise<Note> {
+  return request<Note>(`/api/notes/${note_id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteNote(note_id: number): Promise<{ ok: boolean; deleted_id: number }> {
+  return request<{ ok: boolean; deleted_id: number }>(`/api/notes/${note_id}`, {
+    method: "DELETE",
+  });
+}
+
+export function importTxt(paths: string[], project_id?: number): Promise<ImportTxtResult> {
+  return request<ImportTxtResult>("/api/notes/import-txt", {
+    method: "POST",
+    body: JSON.stringify({
+      paths,
+      ...(project_id !== undefined ? { project_id } : {}),
+    }),
+  });
+}

@@ -174,6 +174,18 @@ def import_txt(payload: ImportTxtRequest):
     return {"imported": len(created), "notes": created}
 
 
+@router.get("/{note_id}")
+def get_note(note_id: int):
+    with db.session() as conn:
+        row = conn.execute(
+            "SELECT * FROM notes WHERE id = ?",
+            (note_id,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="笔记不存在")
+    return serialize_note(row)
+
+
 @router.patch("/{note_id}")
 def update_note(note_id: int, payload: NoteUpdate):
     updates = payload.model_dump(exclude_unset=True)

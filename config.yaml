@@ -29,7 +29,8 @@ scanner:
   max_file_size_kb: 256
 
 desktop:
-  hotkey_toggle: "alt+space"
+  hotkey_toggle: "alt+q"
+  hotkey_toggle_fallback: "ctrl+alt+q"
   window_width: 1120
   window_height: 740
 

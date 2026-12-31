@@ -3,12 +3,16 @@
 @tailwind utilities;
 
 :root {
-  --paper: #f6f3ec;
-  --card: #f8f5f0;
-  --ink: #24211e;
-  --muted: #6f665c;
-  --line: #e4ddd1;
-  --accent: #8c6a4a;
+  --bg-canvas: #e6e8eb;
+  --bg-card: #f3f4f6;
+  --bg-inset: #dce0e5;
+  --border-line: #c9cdd3;
+  --text-primary: #1c1f23;
+  --text-secondary: #5b626b;
+  --accent-orange: #d9531e;
+  --led-alive: #1e8e5a;
+  --led-dead: #a0a7b0;
+  --danger: #c83e37;
 }
 
 html,
@@ -19,8 +23,12 @@ body,
 
 body {
   margin: 0;
-  background-color: var(--paper);
-  color: var(--ink);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
   font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.pywebview-drag-region {
+  cursor: move;
 }

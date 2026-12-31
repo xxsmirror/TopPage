@@ -21,6 +21,10 @@ class PromoteRequest(BaseModel):
     target_slot: int | None = Field(default=None, ge=1, le=3)
 
 
+class DemoteRequest(BaseModel):
+    project_id: int
+
+
 def is_port_alive(port: int | None, timeout: float = PORT_CHECK_TIMEOUT) -> bool:
     if not port or port < 1 or port > 65535:
         return False
@@ -191,6 +195,29 @@ def _promote(conn, payload: PromoteRequest) -> dict:
 def list_slots():
     with db.session() as conn:
         return _slot_payload(conn)
+
+
+@router.post("/demote")
+def demote_slot(payload: DemoteRequest):
+    now = now_iso()
+    with db.session() as conn:
+        row = conn.execute(
+            "SELECT * FROM projects WHERE id = ?",
+            (payload.project_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="项目不存在")
+        with db.transaction(conn):
+            conn.execute(
+                "UPDATE projects SET status = 'cold', slot_index = NULL, updated_at = ? WHERE id = ?",
+                (now, payload.project_id),
+            )
+            sync_project_fts(conn, payload.project_id)
+        updated = conn.execute(
+            "SELECT * FROM projects WHERE id = ?",
+            (payload.project_id,),
+        ).fetchone()
+    return {"ok": True, "project": serialize_project(updated)}
 
 
 @router.post("/promote")
