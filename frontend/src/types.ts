@@ -87,6 +87,63 @@ export interface KnowledgeScanStats {
   disabled?: boolean;
 }
 
+export type WebSearchMode = "fast" | "deep";
+
+export interface WebSearchChannel {
+  name: string;
+  label: string;
+  rewrite_en: boolean;
+  include_domains: string[];
+  exclude_domains: string[];
+}
+
+export interface WebSearchChannelsResponse {
+  enabled: boolean;
+  provider: string;
+  provider_configured: boolean;
+  llm_configured: boolean;
+  fetch_timeout_s: number;
+  max_fetch_pages: number;
+  channels: WebSearchChannel[];
+  modes: { value: WebSearchMode; label: string }[];
+}
+
+export interface WebSearchSource {
+  index: number;
+  title: string;
+  url: string;
+  domain: string;
+  snippet: string;
+  excerpt?: string;
+  fetched?: boolean;
+}
+
+export interface SavedReportResult {
+  ok: boolean;
+  doc_id: number;
+  doc_type: string;
+  title: string;
+  path: string;
+  filename: string;
+  chunk_count: number;
+  file_size: number;
+}
+
+export interface WebSearchResponse {
+  query: string;
+  mode: WebSearchMode;
+  channel: string;
+  channel_label: string;
+  provider: string;
+  rewritten_queries: string[];
+  degraded_no_llm: boolean;
+  notice: string;
+  answer: string;
+  sources: WebSearchSource[];
+  saved: SavedReportResult | null;
+  duration_ms: number;
+}
+
 export type ClipboardContentType = "text" | "url" | "json";
 
 export interface ClipboardEntry {

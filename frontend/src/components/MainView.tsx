@@ -19,6 +19,7 @@ import ColdDrawer from "./ColdDrawer";
 import DraftsPanel from "./DraftsPanel";
 import PromoteConflictModal from "./PromoteConflictModal";
 import SlotCard from "./SlotCard";
+import WebSearchModal from "./WebSearchModal";
 
 const ENTITY_BADGE: Record<SearchResult["entity_type"], { label: string; className: string }> = {
   project: { label: "项目", className: "border-accent text-accent" },
@@ -65,6 +66,7 @@ export default function MainView() {
   const [scanning, setScanning] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [clipboardOpen, setClipboardOpen] = useState(false);
+  const [webSearchOpen, setWebSearchOpen] = useState(false);
   const [refreshSignal, setRefreshSignal] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -429,6 +431,18 @@ export default function MainView() {
             type="button"
             onClick={() => {
               setClipboardOpen(false);
+              setDrawerOpen(false);
+              setWebSearchOpen(true);
+            }}
+            className="h-[38px] shrink-0 whitespace-nowrap rounded border border-line bg-card px-3 text-xs text-ink hover:border-accent"
+          >
+            联网搜索
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setClipboardOpen(false);
               setDrawerOpen((value) => !value);
             }}
             className={`h-[38px] shrink-0 whitespace-nowrap rounded border px-3 text-xs ${
@@ -482,6 +496,14 @@ export default function MainView() {
         refreshSignal={refreshSignal}
         onClose={() => setClipboardOpen(false)}
         onFeedback={showFeedback}
+      />
+
+      <WebSearchModal
+        open={webSearchOpen}
+        onClose={() => setWebSearchOpen(false)}
+        onFeedback={showFeedback}
+        onNotesChanged={refreshNotes}
+        onKnowledgeSaved={() => setRefreshSignal((value) => value + 1)}
       />
 
       {conflict ? (

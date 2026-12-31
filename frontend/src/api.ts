@@ -13,6 +13,7 @@ import type {
   Note,
   PluginsStatus,
   Project,
+  SavedReportResult,
   ScanStats,
   ScreenshotMode,
   ScreenshotTriggerResult,
@@ -20,6 +21,10 @@ import type {
   Slot,
   VoiceConfigResult,
   VoiceStyle,
+  WebSearchChannelsResponse,
+  WebSearchMode,
+  WebSearchResponse,
+  WebSearchSource,
 } from "./types";
 
 export class ApiError extends Error {
@@ -311,6 +316,36 @@ export function setVoiceConfig(payload: {
   polish_enabled?: boolean;
 }): Promise<VoiceConfigResult> {
   return request<VoiceConfigResult>("/api/plugins/voice/config", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchWebChannels(): Promise<WebSearchChannelsResponse> {
+  return request<WebSearchChannelsResponse>("/api/web/channels");
+}
+
+export function webSearch(payload: {
+  query: string;
+  mode: WebSearchMode;
+  channel: string;
+  auto_save?: boolean;
+}): Promise<WebSearchResponse> {
+  return request<WebSearchResponse>("/api/web/search", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function saveWebReport(payload: {
+  title: string;
+  query: string;
+  content: string;
+  mode: WebSearchMode;
+  channel: string;
+  sources: WebSearchSource[];
+}): Promise<SavedReportResult> {
+  return request<SavedReportResult>("/api/knowledge/save-report", {
     method: "POST",
     body: JSON.stringify(payload),
   });

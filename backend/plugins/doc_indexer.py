@@ -215,6 +215,61 @@ def _index_local_file(
     return len(chunks)
 
 
+def index_generated_doc(
+    conn,
+    file_path: Path,
+    doc_type: str,
+    title: str,
+    content: str,
+    source_meta: dict[str, Any],
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> tuple[int, int]:
+    """把落盘生成的报告/对比表写入知识库并同步 FTS（同路径覆盖旧索引）。"""
+    path_str = normalize_path(file_path)
+    existing = conn.execute(
+        "SELECT id FROM knowledge_docs WHERE path = ?",
+        (path_str,),
+    ).fetchone()
+    if existing is not None:
+        delete_doc_index(conn, int(existing["id"]))
+    chunks = [
+        {"locator": f"段 {index}", "content": piece}
+        for index, piece in enumerate(_split_chunks(content, chunk_size), start=1)
+    ]
+    file_stat = file_path.stat()
+    now = now_iso()
+    cursor = conn.execute(
+        """
+        INSERT INTO knowledge_docs (
+            doc_type, title, path, source_meta, mtime, file_size, chunk_count, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            doc_type,
+            title,
+            path_str,
+            json.dumps(source_meta, ensure_ascii=False),
+            file_stat.st_mtime,
+            file_stat.st_size,
+            len(chunks),
+            now,
+        ),
+    )
+    doc_id = int(cursor.lastrowid)
+    for chunk_index, chunk in enumerate(chunks):
+        chunk_cursor = conn.execute(
+            """
+            INSERT INTO doc_chunks (doc_id, chunk_index, locator, content)
+            VALUES (?, ?, ?, ?)
+            """,
+            (doc_id, chunk_index, chunk["locator"], chunk["content"]),
+        )
+        chunk_id = int(chunk_cursor.lastrowid)
+        db.upsert_fts(conn, "doc_chunk", chunk_id, title, chunk["content"])
+    return doc_id, len(chunks)
+
+
 def _cleanup_missing_docs(conn) -> int:
     rows = conn.execute(
         "SELECT id, path FROM knowledge_docs WHERE doc_type = 'local_doc'"

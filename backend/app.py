@@ -48,6 +48,7 @@ app.include_router(conda.router)
 app.include_router(clipboard.router)
 app.include_router(plugins.router)
 app.include_router(knowledge.router)
+app.include_router(knowledge.web_router)
 
 
 @app.get("/favicon.ico", include_in_schema=False)

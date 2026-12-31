@@ -6,12 +6,30 @@ import subprocess
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from .. import db
 from ..config import load_config
-from ..plugins import doc_indexer
+from ..plugins import doc_indexer, web_search
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
+web_router = APIRouter(prefix="/api/web", tags=["web"])
+
+
+class WebSearchRequest(BaseModel):
+    query: str
+    mode: str = "fast"
+    channel: str = "default"
+    auto_save: bool = False
+
+
+class SaveReportRequest(BaseModel):
+    title: str = ""
+    query: str = ""
+    content: str
+    mode: str = "fast"
+    channel: str = "default"
+    sources: list[dict] = Field(default_factory=list)
 
 ALLOWED_DOC_TYPES = {"local_doc", "web_report", "web_compare"}
 REPORT_DOC_TYPES = {"web_report", "web_compare"}
@@ -115,3 +133,54 @@ def delete_knowledge_doc(
         with db.transaction(conn):
             doc_indexer.delete_doc_index(conn, doc_id)
     return {"ok": True, "deleted_id": doc_id, "file_deleted": file_deleted}
+
+
+@router.post("/save-report")
+def save_report(payload: SaveReportRequest):
+    config = load_config()
+    try:
+        return web_search.save_report(
+            title=payload.title,
+            content=payload.content,
+            query=payload.query,
+            mode=payload.mode,
+            channel=payload.channel,
+            sources=payload.sources,
+            config=config,
+        )
+    except web_search.WebSearchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@web_router.get("/channels")
+def list_web_channels():
+    config = load_config()
+    cfg = web_search.get_web_search_config(config)
+    return {
+        "enabled": cfg["enabled"],
+        "provider": cfg["provider"],
+        "provider_configured": web_search.provider_configured(cfg),
+        "llm_configured": web_search.is_llm_configured(config),
+        "fetch_timeout_s": cfg["fetch_timeout_s"],
+        "max_fetch_pages": cfg["max_fetch_pages"],
+        "channels": list(cfg["channels"].values()),
+        "modes": [
+            {"value": "fast", "label": "极速模式"},
+            {"value": "deep", "label": "深度模式"},
+        ],
+    }
+
+
+@web_router.post("/search")
+async def web_search_endpoint(payload: WebSearchRequest):
+    config = load_config()
+    try:
+        return await web_search.search(
+            payload.query,
+            mode=payload.mode,
+            channel=payload.channel,
+            auto_save=payload.auto_save,
+            config=config,
+        )
+    except web_search.WebSearchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

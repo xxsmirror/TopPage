@@ -69,6 +69,32 @@ knowledge:
   chunk_size: 1200                 # 纯文本/Word 分块字符数
   reports_dir: "data/reports"      # 联网调研与网页对比自动落盘目录
 
+web_search:
+  enabled: true
+  provider: "tavily"               # searxng | tavily | serper | brave
+  endpoint: ""                     # searxng 时填如 "http://127.0.0.1:8080/search"
+  api_key: "${TOPPAGE_SEARCH_KEY}" # searxng 可留空
+  proxy: ""                        # 可选代理，留空回退读取 llm.proxy
+  fetch_timeout_s: 3.0             # 单网页正文抓取硬超时
+  max_fetch_pages: 5               # 深度模式最多并行抓取页数
+  # 预设信源频道（治理 SEO 垃圾与跨语言检索）
+  channels:
+    default:
+      label: "通用过滤"
+      rewrite_en: false
+      include_domains: []
+      exclude_domains: ["csdn.net", "baijiahao.baidu.com", "360doc.com"]
+    tech:
+      label: "技术排错"
+      rewrite_en: true
+      include_domains: ["github.com", "stackoverflow.com", "reddit.com", "docs.python.org"]
+      exclude_domains: []
+    deep_read:
+      label: "深度资料"
+      rewrite_en: true
+      include_domains: ["arxiv.org", "en.wikipedia.org", "plato.stanford.edu", "ourworldindata.org"]
+      exclude_domains: []
+
 # 外部模型统一配置（OpenAI 兼容 HTTP 协议，api_key 支持 ${ENV_VAR} 环境变量引用）
 llm:
   proxy: ""                        # 全局可选代理，如 "http://127.0.0.1:7897"，留空则直连
