@@ -1,6 +1,9 @@
 import type {
+  CondaEnv,
   ConflictDetail,
   ImportTxtResult,
+  LaunchAction,
+  LaunchResult,
   Note,
   Project,
   ScanStats,
@@ -118,8 +121,13 @@ export function scanProjects(): Promise<ScanStats> {
   return request<ScanStats>("/api/projects/scan", { method: "POST" });
 }
 
-export function searchEntities(q: string): Promise<SearchResponse> {
-  return request<SearchResponse>(`/api/search?q=${encodeURIComponent(q)}`);
+export function fetchProjects(status?: string): Promise<Project[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return request<Project[]>(`/api/projects${query}`);
+}
+
+export function searchEntities(q: string, signal?: AbortSignal): Promise<SearchResponse> {
+  return request<SearchResponse>(`/api/search?q=${encodeURIComponent(q)}`, { signal });
 }
 
 export function fetchNotes(): Promise<Note[]> {
@@ -167,4 +175,18 @@ export function importTxt(paths: string[], project_id?: number): Promise<ImportT
       ...(project_id !== undefined ? { project_id } : {}),
     }),
   });
+}
+
+export function launchProject(
+  project_id: number,
+  action: LaunchAction,
+): Promise<LaunchResult> {
+  return request<LaunchResult>(`/api/launch/${project_id}`, {
+    method: "POST",
+    body: JSON.stringify({ action }),
+  });
+}
+
+export function fetchCondaEnvs(): Promise<CondaEnv[]> {
+  return request<CondaEnv[]>("/api/conda/envs");
 }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from fastapi import APIRouter, HTTPException, Query
@@ -9,6 +10,13 @@ from .. import db
 router = APIRouter(prefix="/api/search", tags=["search"])
 
 ALLOWED_ENTITY_TYPES = {"project", "note", "file", "conda"}
+EMPTY_BRACKETS_RE = re.compile(r"\s*\[\]\s*")
+
+
+def _clean_snippet(snippet: str | None) -> str:
+    if not snippet:
+        return ""
+    return " ".join(EMPTY_BRACKETS_RE.sub(" ", snippet).split())
 
 
 def _escape_like(value: str) -> str:
@@ -57,7 +65,7 @@ def _search_fts(
             "entity_type": row["entity_type"],
             "entity_id": row["entity_id"],
             "title": row["title"],
-            "snippet": row["snippet"],
+            "snippet": _clean_snippet(row["snippet"]),
         }
         for row in rows
     ]
@@ -95,7 +103,7 @@ def _search_like(
                 "entity_type": row["entity_type"],
                 "entity_id": row["entity_id"],
                 "title": title,
-                "snippet": _like_snippet(source, query),
+                "snippet": _clean_snippet(_like_snippet(source, query)),
             }
         )
     return results

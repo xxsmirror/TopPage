@@ -128,8 +128,8 @@ export default function DraftsPanel({ notes, onRefresh, onFeedback }: DraftsPane
   };
 
   return (
-    <section className="rounded border border-line bg-card p-4">
-      <div className="mb-2 flex items-center justify-between">
+    <section className="flex min-h-0 flex-1 flex-col rounded border border-line bg-card p-3">
+      <div className="mb-1.5 flex shrink-0 items-center justify-between">
         <div className="flex items-baseline gap-2">
           <h2 className="text-sm font-semibold tracking-wide">随手便签</h2>
           <span className="text-[11px] text-muted">粘贴自动保存 · 可钉在桌面</span>
@@ -154,11 +154,11 @@ export default function DraftsPanel({ notes, onRefresh, onFeedback }: DraftsPane
         onPaste={handlePaste}
         placeholder="在此粘贴任意文本，自动保存为随手便签…"
         rows={2}
-        className="w-full resize-none rounded border border-line bg-inset px-3 py-2 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
+        className="w-full shrink-0 resize-none rounded border border-line bg-inset px-2.5 py-1.5 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
       />
 
-      <div className="mt-3">
-        <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+      <div className="mt-2 flex min-h-0 flex-1 flex-col">
+        <div className="mb-1 flex shrink-0 items-center justify-between text-[11px] text-muted">
           <span>最近便签</span>
           <span className="font-mono">{notes.length} 条</span>
         </div>
@@ -167,7 +167,7 @@ export default function DraftsPanel({ notes, onRefresh, onFeedback }: DraftsPane
             暂无草稿，粘贴或导入 .txt 后会出现在这里
           </p>
         ) : (
-          <ul className="max-h-[220px] divide-y divide-line overflow-y-auto rounded border border-line">
+          <ul className="thin-scrollbar min-h-0 flex-1 divide-y divide-line overflow-y-auto rounded border border-line">
             {notes.map((note) => (
               <li key={note.id} className="flex items-start justify-between gap-3 px-3 py-2">
                 <div className="min-w-0 flex-1">

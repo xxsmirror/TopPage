@@ -41,6 +41,18 @@ def serialize_note(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _sub_actions_search_text(raw: Any) -> str:
+    parts: list[str] = []
+    for item in parse_sub_actions(raw):
+        if isinstance(item, dict):
+            value = item.get("name") or item.get("path")
+            if value:
+                parts.append(str(value))
+        elif isinstance(item, str) and item:
+            parts.append(item)
+    return " ".join(parts)
+
+
 def sync_project_fts(conn: sqlite3.Connection, project_id: int) -> None:
     row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if row is None:
@@ -55,7 +67,7 @@ def sync_project_fts(conn: sqlite3.Connection, project_id: int) -> None:
                 row["tags"],
                 row["anchor_note"],
                 row["start_cmd"],
-                row["sub_actions"],
+                _sub_actions_search_text(row["sub_actions"]),
             ],
         )
     )

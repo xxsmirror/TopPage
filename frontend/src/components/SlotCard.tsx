@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
-import { createNote, demoteProject, errorMessage, updateProject } from "../api";
-import type { Slot } from "../types";
+import {
+  createNote,
+  demoteProject,
+  errorMessage,
+  launchProject,
+  updateProject,
+} from "../api";
+import type { LaunchAction, Slot, SubAction } from "../types";
 
 interface SlotCardProps {
   slot: Slot;
@@ -24,6 +30,9 @@ export default function SlotCard({
   const [draft, setDraft] = useState("");
   const [draftBusy, setDraftBusy] = useState(false);
   const [demoting, setDemoting] = useState(false);
+  const [launching, setLaunching] = useState<LaunchAction | null>(null);
+  const [subOpen, setSubOpen] = useState(false);
+  const [subLaunching, setSubLaunching] = useState<number | null>(null);
   const savedTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -40,7 +49,7 @@ export default function SlotCard({
 
   if (!project) {
     return (
-      <article className="flex min-h-[320px] flex-col rounded border border-dashed border-line bg-card p-4">
+      <article className="flex min-h-[260px] flex-col rounded border border-dashed border-line bg-card p-3">
         <div className="flex items-center justify-between">
           <span className="font-mono text-xs font-semibold tracking-widest text-accent">
             SLOT 0{slot.slot_index}
@@ -114,11 +123,40 @@ export default function SlotCard({
     void saveSlotDraft(merged);
   };
 
+  const handleLaunch = async (action: LaunchAction) => {
+    setLaunching(action);
+    try {
+      await launchProject(project.id, action);
+      const labels: Record<LaunchAction, string> = {
+        terminal: "终端",
+        editor: "VS Code",
+        start_cmd: "启动命令",
+      };
+      onFeedback(`已为「${project.name}」拉起${labels[action]}`);
+    } catch (error) {
+      onFeedback(errorMessage(error));
+    } finally {
+      setLaunching(null);
+    }
+  };
+
+  const handleSubLaunch = async (sub: SubAction) => {
+    setSubLaunching(sub.project_id);
+    try {
+      await launchProject(sub.project_id, "terminal");
+      onFeedback(`已为子项目「${sub.name}」拉起终端`);
+    } catch (error) {
+      onFeedback(errorMessage(error));
+    } finally {
+      setSubLaunching(null);
+    }
+  };
+
   const handleDemote = async () => {
     setDemoting(true);
     try {
       await demoteProject(project.id);
-      onFeedback(`「${project.name}」已降级回冷库`);
+      onFeedback(`「${project.name}」已移出前台`);
       await onRefresh();
     } catch (error) {
       onFeedback(errorMessage(error));
@@ -130,7 +168,7 @@ export default function SlotCard({
   const ledLabel = slot.port_alive ? "端口在线" : "端口未运行";
 
   return (
-    <article className="flex min-h-[320px] flex-col gap-3 rounded border border-line bg-card p-4">
+    <article className="flex min-h-[260px] flex-col gap-2 rounded border border-line bg-card p-3">
       <div className="flex items-center justify-between">
         <span className="font-mono text-xs font-semibold tracking-widest text-accent">
           SLOT 0{slot.slot_index}
@@ -148,13 +186,13 @@ export default function SlotCard({
       </div>
 
       <div className="min-w-0">
-        <h3 className="truncate text-base font-semibold text-ink" title={project.name}>
+        <h3 className="truncate text-sm font-semibold text-ink" title={project.name}>
           {project.name}
         </h3>
         <p className="mt-0.5 truncate font-mono text-[11px] text-muted" title={project.path}>
           {project.path}
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <span className="rounded border border-line bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink">
             conda:{project.conda_env || "—"}
           </span>
@@ -171,8 +209,80 @@ export default function SlotCard({
         </div>
       </div>
 
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={launching !== null}
+            onClick={() => void handleLaunch("terminal")}
+            title="在项目目录打开终端（自动激活 Conda 环境）"
+            className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {launching === "terminal" ? "拉起中…" : "终端"}
+          </button>
+          <button
+            type="button"
+            disabled={launching !== null}
+            onClick={() => void handleLaunch("editor")}
+            title="用 VS Code 打开项目目录"
+            className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {launching === "editor" ? "拉起中…" : "VS Code"}
+          </button>
+          <button
+            type="button"
+            disabled={!project.start_cmd || launching !== null}
+            onClick={() => void handleLaunch("start_cmd")}
+            title={project.start_cmd || "未配置 start_cmd"}
+            className={`rounded border px-2 py-1 text-[11px] ${
+              project.start_cmd
+                ? "border-accent bg-accent font-medium text-card hover:opacity-90"
+                : "cursor-not-allowed border-line bg-inset text-muted opacity-60"
+            } disabled:cursor-not-allowed disabled:opacity-60`}
+          >
+            {launching === "start_cmd" ? "启动中…" : "启动"}
+          </button>
+          {project.sub_actions.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setSubOpen((value) => !value)}
+              className="ml-auto rounded border border-line bg-card px-2 py-1 text-[11px] text-muted hover:border-accent hover:text-ink"
+            >
+              子动作 {subOpen ? "▴" : "▾"}
+            </button>
+          ) : null}
+        </div>
+        {project.sub_actions.length > 0 && subOpen ? (
+          <ul className="thin-scrollbar max-h-[72px] divide-y divide-line overflow-y-auto rounded border border-line bg-inset">
+            {project.sub_actions.map((sub) => (
+              <li
+                key={`${sub.project_id}-${sub.name}`}
+                className="flex items-center justify-between gap-2 px-2 py-1.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-medium text-ink" title={sub.name}>
+                    {sub.name}
+                  </p>
+                  <p className="truncate font-mono text-[10px] text-muted" title={sub.path}>
+                    {sub.path}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={subLaunching !== null}
+                  onClick={() => void handleSubLaunch(sub)}
+                  className="shrink-0 rounded border border-line bg-card px-2 py-0.5 text-[10px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {subLaunching === sub.project_id ? "拉起中…" : "终端"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+
       <div>
-        <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+        <div className="mb-0.5 flex items-center justify-between text-[11px] text-muted">
           <label htmlFor={`anchor-${project.id}`}>当前进度</label>
           <span className="font-mono text-[10px]">
             {anchorState === "saving" ? "保存中…" : anchorState === "saved" ? "已保存" : ""}
@@ -185,12 +295,12 @@ export default function SlotCard({
           onBlur={() => void handleAnchorBlur()}
           rows={2}
           placeholder="上次停在哪一步…"
-          className="w-full resize-none rounded border border-line bg-inset px-2.5 py-1.5 text-xs leading-relaxed text-ink outline-none placeholder:text-muted focus:border-accent"
+          className="w-full resize-none rounded border border-line bg-inset px-2 py-1 text-xs leading-snug text-ink outline-none placeholder:text-muted focus:border-accent"
         />
       </div>
 
       <div>
-        <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+        <div className="mb-0.5 flex items-center justify-between text-[11px] text-muted">
           <span>项目便签</span>
           <button
             type="button"
@@ -211,7 +321,7 @@ export default function SlotCard({
           onPaste={handleDraftPaste}
           rows={2}
           placeholder="粘贴草稿到此处，自动关联此项目…"
-          className="w-full resize-none rounded border border-line bg-inset px-2.5 py-1.5 text-xs leading-relaxed text-ink outline-none placeholder:text-muted focus:border-accent"
+          className="w-full resize-none rounded border border-line bg-inset px-2 py-1 text-xs leading-snug text-ink outline-none placeholder:text-muted focus:border-accent"
         />
       </div>
 

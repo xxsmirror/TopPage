@@ -5,15 +5,25 @@ import {
   extractConflictDetail,
   fetchNotes,
   fetchSlots,
+  launchProject,
   promoteProject,
   scanProjects,
   searchEntities,
+  updateNote,
 } from "../api";
 import type { ConflictDetail, Note, SearchResult, Slot } from "../types";
+import ColdDrawer from "./ColdDrawer";
 import DraftsPanel from "./DraftsPanel";
 import PromoteConflictModal from "./PromoteConflictModal";
 import SlotCard from "./SlotCard";
 import TxtImportZone from "./TxtImportZone";
+
+const ENTITY_BADGE: Record<SearchResult["entity_type"], { label: string; className: string }> = {
+  project: { label: "项目", className: "border-accent text-accent" },
+  note: { label: "草稿", className: "border-line text-ink" },
+  conda: { label: "Conda", className: "border-line text-muted" },
+  file: { label: "文档", className: "border-line text-muted" },
+};
 
 const EMPTY_SLOTS: Slot[] = [1, 2, 3].map((index) => ({
   slot_index: index,
@@ -32,11 +42,12 @@ export default function MainView() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [feedback, setFeedback] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [refreshSignal, setRefreshSignal] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
-  const [searchMode, setSearchMode] = useState("");
-  const [searchFocused, setSearchFocused] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searching, setSearching] = useState(false);
 
   const [conflict, setConflict] = useState<ConflictState | null>(null);
@@ -44,6 +55,7 @@ export default function MainView() {
   const [conflictError, setConflictError] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
   const feedbackTimer = useRef<number | null>(null);
 
   const showFeedback = useCallback((message: string) => {
@@ -65,6 +77,7 @@ export default function MainView() {
   const refreshSlots = useCallback(async () => {
     try {
       setSlots(await fetchSlots());
+      setRefreshSignal((value) => value + 1);
     } catch (error) {
       showFeedback(errorMessage(error));
     }
@@ -84,46 +97,67 @@ export default function MainView() {
   }, [refreshSlots, refreshNotes]);
 
   useEffect(() => {
+    const handleMouseDown = (event: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(event.target as Node)
+      ) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleMouseDown);
+    return () => document.removeEventListener("mousedown", handleMouseDown);
+  }, []);
+
+  useEffect(() => {
     const query = searchQuery.trim();
     if (!query) {
       setSearchResults([]);
-      setSearchMode("");
       setSearching(false);
       return;
     }
+    const controller = new AbortController();
     setSearching(true);
-    let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
-        const response = await searchEntities(query);
-        if (!cancelled) {
+        const response = await searchEntities(query, controller.signal);
+        if (!controller.signal.aborted) {
           setSearchResults(response.results);
-          setSearchMode(response.mode);
         }
       } catch (error) {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setSearchResults([]);
-          setSearchMode("");
           showFeedback(errorMessage(error));
         }
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setSearching(false);
         }
       }
-    }, 250);
+    }, 120);
     return () => {
-      cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [searchQuery, showFeedback]);
 
-  const handlePromote = async (projectId: number, projectName: string) => {
+  const resetSearch = () => {
+    setSearchQuery("");
+    setSearchResults([]);
+    setSearching(false);
+    setDropdownOpen(false);
+  };
+
+  const handlePromote = async (
+    projectId: number,
+    projectName: string,
+  ): Promise<boolean> => {
     try {
       await promoteProject(projectId, "replace");
       await refreshSlots();
-      setSearchFocused(false);
+      resetSearch();
       showFeedback(`已将「${projectName}」放到前台`);
+      return true;
     } catch (error) {
       const detail = extractConflictDetail(error);
       if (detail) {
@@ -132,6 +166,38 @@ export default function MainView() {
       } else {
         showFeedback(errorMessage(error));
       }
+      return false;
+    }
+  };
+
+  const handleSearchLaunch = async (projectId: number, projectName: string) => {
+    try {
+      await launchProject(projectId, "terminal");
+      setDropdownOpen(false);
+      showFeedback(`已为「${projectName}」拉起终端（不占用前台槽位）`);
+    } catch (error) {
+      showFeedback(errorMessage(error));
+    }
+  };
+
+  const handleSearchPin = async (noteId: number) => {
+    try {
+      await updateNote(noteId, { is_pinned: true });
+      const api = window.pywebview?.api;
+      if (api?.open_pin_window) {
+        await api.open_pin_window(noteId);
+      } else {
+        window.open(
+          `/?pin=${noteId}`,
+          `toppage-pin-${noteId}`,
+          "width=340,height=240,popup=yes",
+        );
+      }
+      await refreshNotes();
+      setDropdownOpen(false);
+      showFeedback("已钉住为悬浮便签");
+    } catch (error) {
+      showFeedback(errorMessage(error));
     }
   };
 
@@ -145,6 +211,7 @@ export default function MainView() {
       await promoteProject(conflict.projectId, mode, targetSlot);
       setConflict(null);
       await refreshSlots();
+      resetSearch();
       showFeedback(
         mode === "merge"
           ? `已将「${conflict.projectName}」合并进 0${targetSlot} 号槽`
@@ -184,9 +251,9 @@ export default function MainView() {
   };
 
   return (
-    <div className="min-h-full bg-canvas text-ink">
-      <div className="mx-auto flex min-h-screen w-full max-w-[1320px] flex-col gap-3 px-5 py-4">
-        <header className="flex flex-wrap items-center gap-3">
+    <div className="flex h-screen flex-col overflow-hidden bg-canvas text-ink">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1320px] flex-1 flex-col gap-2.5 overflow-hidden px-5 py-3">
+        <header className="flex shrink-0 flex-wrap items-center gap-3">
           <div className="flex shrink-0 items-baseline gap-2">
             <span className="font-mono text-lg font-bold tracking-tight">TopPage</span>
             <span className="font-mono text-[10px] uppercase tracking-widest text-muted">
@@ -194,27 +261,27 @@ export default function MainView() {
             </span>
           </div>
 
-          <div
-            className="relative min-w-[260px] flex-1"
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                setSearchFocused(false);
-              }
-            }}
-          >
+          <div ref={searchContainerRef} className="relative min-w-[260px] flex-1">
             <input
               ref={searchInputRef}
               value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onFocus={() => setSearchFocused(true)}
-              placeholder="搜索项目 / Conda 环境 / 历史便签..."
+              onChange={(event) => {
+                const value = event.target.value;
+                setSearchQuery(value);
+                setDropdownOpen(value.trim().length > 0);
+              }}
+              onFocus={() => {
+                if (searchQuery.trim()) {
+                  setDropdownOpen(true);
+                }
+              }}
+              placeholder="搜索项目 / Conda 环境 / 历史草稿 / 文档..."
               className="h-[38px] w-full rounded border border-line bg-inset px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
             />
-            {searchFocused && searchQuery.trim() ? (
-              <div className="absolute left-0 right-0 top-[42px] z-30 max-h-[320px] overflow-y-auto rounded border border-line bg-card">
+            {dropdownOpen && searchQuery.trim() ? (
+              <div className="thin-scrollbar absolute left-0 right-0 top-[42px] z-30 max-h-[320px] overflow-y-auto rounded border border-line bg-card">
                 <div className="flex items-center justify-between border-b border-line px-3 py-1.5 font-mono text-[10px] text-muted">
                   <span>{searching ? "搜索中…" : `命中 ${searchResults.length} 条`}</span>
-                  <span>{searchMode ? `mode:${searchMode}` : ""}</span>
                 </div>
                 {!searching && searchResults.length === 0 ? (
                   <p className="px-3 py-3 text-xs text-muted">无命中</p>
@@ -226,8 +293,13 @@ export default function MainView() {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="shrink-0 rounded border border-line bg-inset px-1 font-mono text-[10px] uppercase text-muted">
-                          {result.entity_type}
+                        <span
+                          className={`shrink-0 rounded border bg-inset px-1 font-mono text-[10px] ${
+                            ENTITY_BADGE[result.entity_type]?.className ??
+                            "border-line text-muted"
+                          }`}
+                        >
+                          {ENTITY_BADGE[result.entity_type]?.label ?? result.entity_type}
                         </span>
                         <span className="truncate text-sm font-medium text-ink">
                           {result.title || "（无标题）"}
@@ -240,13 +312,34 @@ export default function MainView() {
                       ) : null}
                     </div>
                     {result.entity_type === "project" ? (
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleSearchLaunch(Number(result.entity_id), result.title)
+                          }
+                          className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent"
+                        >
+                          终端
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handlePromote(Number(result.entity_id), result.title)
+                          }
+                          className="rounded border border-accent bg-accent px-2 py-1 text-[11px] font-medium text-card hover:opacity-90"
+                        >
+                          放到前台
+                        </button>
+                      </div>
+                    ) : null}
+                    {result.entity_type === "note" ? (
                       <button
                         type="button"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => void handlePromote(Number(result.entity_id), result.title)}
-                        className="shrink-0 rounded border border-accent bg-accent px-2 py-1 text-xs font-medium text-card hover:opacity-90"
+                        onClick={() => void handleSearchPin(Number(result.entity_id))}
+                        className="shrink-0 rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent"
                       >
-                        放到前台
+                        钉住悬浮
                       </button>
                     ) : null}
                   </div>
@@ -265,11 +358,23 @@ export default function MainView() {
           </button>
 
           <TxtImportZone onImported={refreshNotes} onFeedback={showFeedback} />
+
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((value) => !value)}
+            className={`h-[38px] shrink-0 rounded border px-3 text-xs ${
+              drawerOpen
+                ? "border-accent bg-inset text-accent"
+                : "border-line bg-card text-muted hover:border-accent hover:text-ink"
+            }`}
+          >
+            项目库 / Conda
+          </button>
         </header>
 
-        <div className="min-h-[16px] text-xs text-muted">{feedback}</div>
+        <div className="min-h-[16px] shrink-0 text-xs text-muted">{feedback}</div>
 
-        <main className="grid flex-1 grid-cols-1 content-start gap-4 md:grid-cols-3">
+        <main className="grid shrink-0 grid-cols-1 content-start gap-3 md:grid-cols-3">
           {slots.map((slot) => (
             <SlotCard
               key={slot.slot_index}
@@ -285,6 +390,14 @@ export default function MainView() {
         <DraftsPanel notes={notes} onRefresh={refreshNotes} onFeedback={showFeedback} />
       </div>
 
+      <ColdDrawer
+        open={drawerOpen}
+        refreshSignal={refreshSignal}
+        onClose={() => setDrawerOpen(false)}
+        onPromote={handlePromote}
+        onFeedback={showFeedback}
+      />
+
       {conflict ? (
         <PromoteConflictModal
           projectName={conflict.projectName}
@@ -296,6 +409,7 @@ export default function MainView() {
             if (!conflictBusy) {
               setConflict(null);
               setConflictError(null);
+              resetSearch();
             }
           }}
         />

@@ -78,3 +78,20 @@ export interface ImportTxtResult {
   imported: number;
   notes: Note[];
 }
+
+export interface CondaEnv {
+  name: string;
+  path: string;
+  is_orphan: boolean;
+  last_scanned_at: string;
+}
+
+export type LaunchAction = "terminal" | "editor" | "start_cmd";
+
+export interface LaunchResult {
+  ok: boolean;
+  action: LaunchAction;
+  terminal?: string;
+  editor?: string;
+  command?: string[];
+}

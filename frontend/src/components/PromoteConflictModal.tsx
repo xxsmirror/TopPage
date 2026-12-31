@@ -38,7 +38,7 @@ export default function PromoteConflictModal({
         </div>
 
         <p className="mt-3 text-sm text-muted">
-          正在提拔 <span className="font-medium text-ink">「{projectName}」</span>：
+          正在将 <span className="font-medium text-ink">「{projectName}」</span> 放到前台：
           {detail.message}
         </p>
 
@@ -63,7 +63,7 @@ export default function PromoteConflictModal({
                   onClick={() => onResolve("replace", slot.slot_index)}
                   className="rounded border border-accent bg-accent px-2.5 py-1 text-xs font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  降级替换 0{slot.slot_index} 号槽
+                  替换 0{slot.slot_index} 号槽
                 </button>
                 <button
                   type="button"

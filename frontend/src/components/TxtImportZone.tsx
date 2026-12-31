@@ -139,9 +139,8 @@ export default function TxtImportZone({ onImported, onFeedback }: TxtImportZoneP
           : "border-dashed border-line bg-card text-muted hover:border-accent hover:text-ink"
       } ${busy ? "opacity-60" : ""}`}
     >
-      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider">TXT</span>
       <span className="whitespace-nowrap">
-        {busy ? "导入中…" : dragOver ? "松手导入 .txt" : "导入 .txt"}
+        {busy ? "导入中…" : dragOver ? "松手导入" : "导入 txt"}
       </span>
       <input
         ref={inputRef}
