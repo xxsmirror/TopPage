@@ -1,4 +1,8 @@
 import type {
+  ClipboardCleanResult,
+  ClipboardEntry,
+  ClipboardIngestResult,
+  ClipboardStatus,
   CondaEnv,
   ConflictDetail,
   ImportTxtResult,
@@ -189,4 +193,45 @@ export function launchProject(
 
 export function fetchCondaEnvs(): Promise<CondaEnv[]> {
   return request<CondaEnv[]>("/api/conda/envs");
+}
+
+export function fetchClipboardHistory(limit = 100): Promise<ClipboardEntry[]> {
+  return request<ClipboardEntry[]>(`/api/clipboard/history?limit=${limit}`);
+}
+
+export function fetchClipboardEntry(entry_id: number): Promise<ClipboardEntry> {
+  return request<ClipboardEntry>(`/api/clipboard/history/${entry_id}`);
+}
+
+export function ingestClipboard(content: string): Promise<ClipboardIngestResult> {
+  return request<ClipboardIngestResult>("/api/clipboard/ingest", {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function cleanClipboard(content: string): Promise<ClipboardCleanResult> {
+  return request<ClipboardCleanResult>("/api/clipboard/clean", {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function deleteClipboardEntry(
+  entry_id: number,
+): Promise<{ ok: boolean; deleted_id: number }> {
+  return request<{ ok: boolean; deleted_id: number }>(
+    `/api/clipboard/history/${entry_id}`,
+    { method: "DELETE" },
+  );
+}
+
+export function clearClipboardHistory(): Promise<{ ok: boolean; deleted: number }> {
+  return request<{ ok: boolean; deleted: number }>("/api/clipboard/history", {
+    method: "DELETE",
+  });
+}
+
+export function fetchClipboardStatus(): Promise<ClipboardStatus> {
+  return request<ClipboardStatus>("/api/clipboard/status");
 }

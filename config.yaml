@@ -37,3 +37,25 @@ desktop:
 launcher:
   editor_cmd: "code"      # VS Code CLI
   conda_exe: "conda"      # 如不在 PATH 中可填绝对路径
+
+clipboard:
+  enabled: true
+  poll_interval_ms: 300
+  max_history: 500
+  auto_clean_url: true
+  hotkey_clean_paste: "alt+shift+v"
+
+screenshot:
+  enabled: true
+  hotkey_capture: "alt+shift+s"
+  default_mode: "auto"
+
+voice:
+  enabled: true
+  hotkey_record: "alt+r"           # 按住说话，松开结束（也支持 toggle 模式）
+  trigger_mode: "hold"             # hold（按住说话） | toggle（按一次开始，再按停止）
+  max_duration_s: 60               # 单次最长录音保护
+  min_duration_ms: 400             # 低于 0.4 秒视为误触直接丢弃
+  polish_enabled: true
+  default_style: "clean"           # clean（去口水词顺句） | en（译为地道英文） | bullet（整理为要点）
+  auto_paste: true                 # 处理完自动向当前光标发送 Ctrl+V             # auto | ocr | table | explain_zh

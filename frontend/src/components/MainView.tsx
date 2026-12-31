@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   errorMessage,
   extractConflictDetail,
+  fetchClipboardEntry,
   fetchNotes,
   fetchSlots,
   launchProject,
@@ -12,6 +13,7 @@ import {
   updateNote,
 } from "../api";
 import type { ConflictDetail, Note, SearchResult, Slot } from "../types";
+import ClipboardDrawer from "./ClipboardDrawer";
 import ColdDrawer from "./ColdDrawer";
 import DraftsPanel from "./DraftsPanel";
 import PromoteConflictModal from "./PromoteConflictModal";
@@ -23,7 +25,25 @@ const ENTITY_BADGE: Record<SearchResult["entity_type"], { label: string; classNa
   note: { label: "草稿", className: "border-line text-ink" },
   conda: { label: "Conda", className: "border-line text-muted" },
   file: { label: "文档", className: "border-line text-muted" },
+  clipboard: { label: "剪贴板", className: "border-line text-ink" },
 };
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const helper = document.createElement("textarea");
+    helper.value = text;
+    helper.style.position = "fixed";
+    helper.style.opacity = "0";
+    document.body.appendChild(helper);
+    helper.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(helper);
+    return ok;
+  }
+}
 
 const EMPTY_SLOTS: Slot[] = [1, 2, 3].map((index) => ({
   slot_index: index,
@@ -43,6 +63,7 @@ export default function MainView() {
   const [feedback, setFeedback] = useState("");
   const [scanning, setScanning] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [clipboardOpen, setClipboardOpen] = useState(false);
   const [refreshSignal, setRefreshSignal] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -175,6 +196,17 @@ export default function MainView() {
       await launchProject(projectId, "terminal");
       setDropdownOpen(false);
       showFeedback(`已为「${projectName}」拉起终端（不占用前台槽位）`);
+    } catch (error) {
+      showFeedback(errorMessage(error));
+    }
+  };
+
+  const handleSearchCopyClipboard = async (entryId: number) => {
+    try {
+      const entry = await fetchClipboardEntry(entryId);
+      const ok = await copyText(entry.content);
+      setDropdownOpen(false);
+      showFeedback(ok ? "已复制剪贴板历史内容" : "复制失败");
     } catch (error) {
       showFeedback(errorMessage(error));
     }
@@ -342,6 +374,17 @@ export default function MainView() {
                         钉住悬浮
                       </button>
                     ) : null}
+                    {result.entity_type === "clipboard" ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSearchCopyClipboard(Number(result.entity_id))
+                        }
+                        className="shrink-0 rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent"
+                      >
+                        复制
+                      </button>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -361,7 +404,10 @@ export default function MainView() {
 
           <button
             type="button"
-            onClick={() => setDrawerOpen((value) => !value)}
+            onClick={() => {
+              setClipboardOpen(false);
+              setDrawerOpen((value) => !value);
+            }}
             className={`h-[38px] shrink-0 rounded border px-3 text-xs ${
               drawerOpen
                 ? "border-accent bg-inset text-accent"
@@ -369,6 +415,21 @@ export default function MainView() {
             }`}
           >
             项目库 / Conda
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerOpen(false);
+              setClipboardOpen((value) => !value);
+            }}
+            className={`h-[38px] shrink-0 rounded border px-3 text-xs ${
+              clipboardOpen
+                ? "border-accent bg-inset text-accent"
+                : "border-line bg-card text-muted hover:border-accent hover:text-ink"
+            }`}
+          >
+            剪贴板
           </button>
         </header>
 
@@ -395,6 +456,13 @@ export default function MainView() {
         refreshSignal={refreshSignal}
         onClose={() => setDrawerOpen(false)}
         onPromote={handlePromote}
+        onFeedback={showFeedback}
+      />
+
+      <ClipboardDrawer
+        open={clipboardOpen}
+        refreshSignal={refreshSignal}
+        onClose={() => setClipboardOpen(false)}
         onFeedback={showFeedback}
       />
 

@@ -17,6 +17,7 @@ from .utils import now_iso
 logger = logging.getLogger("toppage.desktop")
 
 HOTKEY_ID = 0x544F
+CLEAN_HOTKEY_ID = 0x5450
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
 
@@ -128,6 +129,12 @@ class DesktopShell:
         self.window_height = int(desktop_cfg.get("window_height", 740))
         self.hotkey = str(desktop_cfg.get("hotkey_toggle", "alt+q"))
         self.hotkey_fallback = str(desktop_cfg.get("hotkey_toggle_fallback", "ctrl+alt+q"))
+        clipboard_cfg = config.get("clipboard", {}) or {}
+        self.clipboard_enabled = bool(clipboard_cfg.get("enabled", True))
+        self.hotkey_clean_paste = str(
+            clipboard_cfg.get("hotkey_clean_paste", "alt+shift+v")
+        )
+        self._clipboard_config = config
 
         self._server: Any = None
         self._server_thread: threading.Thread | None = None
@@ -216,6 +223,27 @@ class DesktopShell:
             self._main_window.events.shown.wait(10)
         self._start_tray()
         self._start_hotkey()
+        self._start_clipboard_watcher()
+
+    def _start_clipboard_watcher(self) -> None:
+        if not self.clipboard_enabled:
+            logger.info("剪贴板守护已在 config.yaml 中禁用")
+            return
+        try:
+            from .plugins import clipboard as clipboard_plugin
+
+            clipboard_plugin.start_watcher(config=self._clipboard_config)
+            logger.info("剪贴板守护已启动")
+        except Exception:
+            logger.exception("剪贴板守护启动失败")
+
+    def _stop_clipboard_watcher(self) -> None:
+        try:
+            from .plugins import clipboard as clipboard_plugin
+
+            clipboard_plugin.stop_watcher()
+        except Exception:
+            logger.exception("停止剪贴板守护失败")
 
     # ------------------------------------------------------------------ 主窗与托盘
     def _on_main_closing(self) -> bool:
@@ -358,17 +386,29 @@ class DesktopShell:
                 logger.warning("忽略无效的热键配置: %s", name)
                 continue
             candidates.append((name, modifiers, vk))
+        clean_candidate: tuple[str, int, int] | None = None
+        clean_name = (self.hotkey_clean_paste or "").strip()
+        if clean_name and self.clipboard_enabled:
+            try:
+                clean_modifiers, clean_vk = parse_hotkey(clean_name)
+                clean_candidate = (clean_name, clean_modifiers, clean_vk)
+            except ValueError:
+                logger.warning("忽略无效的剪贴板热键配置: %s", clean_name)
         if not candidates:
             logger.warning("未配置可用的全局热键")
             return
         threading.Thread(
             target=self._hotkey_loop,
-            args=(candidates,),
+            args=(candidates, clean_candidate),
             name="toppage-hotkey",
             daemon=True,
         ).start()
 
-    def _hotkey_loop(self, candidates: list[tuple[str, int, int]]) -> None:
+    def _hotkey_loop(
+        self,
+        candidates: list[tuple[str, int, int]],
+        clean_candidate: tuple[str, int, int] | None = None,
+    ) -> None:
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
 
@@ -398,7 +438,20 @@ class DesktopShell:
                 registered = True
                 break
             logger.warning("全局热键注册失败（可能被占用）: %s，尝试下一个备用热键", name)
-        if not registered:
+        clean_registered = False
+        if clean_candidate is not None:
+            name, modifiers, vk = clean_candidate
+            if user32.RegisterHotKey(
+                None,
+                CLEAN_HOTKEY_ID,
+                modifiers | MOD_NOREPEAT,
+                vk,
+            ):
+                logger.info("剪贴板清洗热键已生效: %s", name)
+                clean_registered = True
+            else:
+                logger.warning("剪贴板清洗热键注册失败（可能被占用）: %s", name)
+        if not registered and not clean_registered:
             logger.warning("所有全局热键均注册失败，主窗口呼出/隐藏仅可通过托盘操作")
             self._hotkey_thread_id = None
             return
@@ -406,11 +459,38 @@ class DesktopShell:
         message = wintypes.MSG()
         try:
             while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
-                if message.message == WM_HOTKEY and int(message.wParam) == HOTKEY_ID:
+                if message.message != WM_HOTKEY:
+                    continue
+                hotkey_id = int(message.wParam)
+                if hotkey_id == HOTKEY_ID:
                     self.toggle_main_window()
+                elif hotkey_id == CLEAN_HOTKEY_ID:
+                    threading.Thread(
+                        target=self._handle_clean_paste,
+                        name="toppage-clean-paste",
+                        daemon=True,
+                    ).start()
         finally:
-            user32.UnregisterHotKey(None, HOTKEY_ID)
+            if registered:
+                user32.UnregisterHotKey(None, HOTKEY_ID)
+            if clean_registered:
+                user32.UnregisterHotKey(None, CLEAN_HOTKEY_ID)
             self._hotkey_thread_id = None
+
+    def _handle_clean_paste(self) -> None:
+        try:
+            from .plugins import clipboard as clipboard_plugin
+
+            result = clipboard_plugin.clean_and_paste(config=self._clipboard_config)
+            if result.get("ok"):
+                logger.info(
+                    "剪贴板清洗粘贴完成（changed=%s）",
+                    result.get("changed"),
+                )
+            else:
+                logger.warning("剪贴板清洗粘贴跳过: %s", result.get("error"))
+        except Exception:
+            logger.exception("剪贴板清洗粘贴失败")
 
     def _stop_hotkey(self) -> None:
         thread_id = self._hotkey_thread_id
@@ -530,6 +610,7 @@ class DesktopShell:
         self._quitting = True
         logger.info("正在退出 TopPage…")
         self._stop_hotkey()
+        self._stop_clipboard_watcher()
         tray = self._tray_icon
         self._tray_icon = None
         if tray is not None:
@@ -556,6 +637,7 @@ class DesktopShell:
     def _shutdown(self) -> None:
         self._quitting = True
         self._stop_hotkey()
+        self._stop_clipboard_watcher()
         tray = self._tray_icon
         self._tray_icon = None
         if tray is not None:

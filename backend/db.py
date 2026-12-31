@@ -63,12 +63,28 @@ CREATE TABLE IF NOT EXISTS indexed_files (
 
 -- 5. 统一全文检索引擎（内置 trigram，免重型分词依赖）
 CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
-    entity_type,    -- project | note | file | conda
+    entity_type,    -- project | note | file | conda | clipboard
     entity_id,
     title,
     body,
     tokenize = 'trigram'
 );
+
+-- 6. 剪贴板历史流水（与 notes 隔离，统一写入 search_fts）
+CREATE TABLE IF NOT EXISTS clipboard_history (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    content         TEXT NOT NULL,
+    content_hash    TEXT NOT NULL,
+    content_type    TEXT NOT NULL DEFAULT 'text'
+                    CHECK (content_type IN ('text', 'url', 'json')),
+    cleaned         INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_clipboard_history_hash
+    ON clipboard_history (content_hash);
+CREATE INDEX IF NOT EXISTS idx_clipboard_history_created
+    ON clipboard_history (created_at DESC);
 """
 
 

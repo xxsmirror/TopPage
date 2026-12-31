@@ -52,10 +52,42 @@ export interface Note {
 }
 
 export interface SearchResult {
-  entity_type: "project" | "note" | "file" | "conda";
+  entity_type: "project" | "note" | "file" | "conda" | "clipboard";
   entity_id: string;
   title: string;
   snippet: string;
+}
+
+export type ClipboardContentType = "text" | "url" | "json";
+
+export interface ClipboardEntry {
+  id: number;
+  content: string;
+  content_hash: string;
+  content_type: ClipboardContentType;
+  cleaned: boolean;
+  created_at: string;
+}
+
+export interface ClipboardIngestResult extends ClipboardEntry {
+  deduplicated: boolean;
+  changed: boolean;
+}
+
+export interface ClipboardCleanResult {
+  content: string;
+  content_type: ClipboardContentType;
+  changed: boolean;
+}
+
+export interface ClipboardStatus {
+  enabled: boolean;
+  poll_interval_ms: number;
+  max_history: number;
+  auto_clean_url: boolean;
+  hotkey_clean_paste: string;
+  history_count: number;
+  watcher_running: boolean;
 }
 
 export interface SearchResponse {

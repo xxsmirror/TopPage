@@ -9,7 +9,7 @@ from .. import db
 
 router = APIRouter(prefix="/api/search", tags=["search"])
 
-ALLOWED_ENTITY_TYPES = {"project", "note", "file", "conda"}
+ALLOWED_ENTITY_TYPES = {"project", "note", "file", "conda", "clipboard"}
 EMPTY_BRACKETS_RE = re.compile(r"\s*\[\]\s*")
 
 

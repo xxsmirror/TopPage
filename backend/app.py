@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import PROJECT_ROOT, load_config
 from .db import check_db, init_db
-from .routers import conda, launcher, notes, projects, search, slots
+from .routers import clipboard, conda, launcher, notes, projects, search, slots
 
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 
@@ -34,6 +34,7 @@ app.include_router(notes.router)
 app.include_router(search.router)
 app.include_router(launcher.router)
 app.include_router(conda.router)
+app.include_router(clipboard.router)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
