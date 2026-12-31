@@ -4,11 +4,14 @@ import {
   createNote,
   errorMessage,
   fetchWebChannels,
+  saveWebCompare,
   saveWebReport,
+  webCompare,
   webSearch,
 } from "../api";
 import type {
   SavedReportResult,
+  WebCompareResponse,
   WebSearchChannel,
   WebSearchChannelsResponse,
   WebSearchMode,
@@ -55,6 +58,15 @@ export default function WebSearchModal({
   const [saving, setSaving] = useState(false);
   const [pinning, setPinning] = useState(false);
 
+  const [tab, setTab] = useState<"search" | "compare">("search");
+  const [compareUrls, setCompareUrls] = useState("");
+  const [compareFocus, setCompareFocus] = useState("");
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareResult, setCompareResult] = useState<WebCompareResponse | null>(null);
+  const [compareSaved, setCompareSaved] = useState<SavedReportResult | null>(null);
+  const [compareSaving, setCompareSaving] = useState(false);
+  const [comparePinning, setComparePinning] = useState(false);
+
   const loadChannels = useCallback(async () => {
     try {
       const info = await fetchWebChannels();
@@ -88,6 +100,7 @@ export default function WebSearchModal({
   const reportTitle = result
     ? result.query.trim().slice(0, 60) || "联网调研报告"
     : "联网调研报告";
+  const compareTitle = compareFocus.trim().slice(0, 60) || "多网页对比";
 
   const handleSearch = async () => {
     const trimmed = query.trim();
@@ -165,16 +178,7 @@ export default function WebSearchModal({
         is_pinned: true,
         source: "web_search",
       });
-      const api = window.pywebview?.api;
-      if (api?.open_pin_window) {
-        await api.open_pin_window(note.id);
-      } else {
-        window.open(
-          `/?pin=${note.id}`,
-          `toppage-pin-${note.id}`,
-          "width=340,height=240,popup=yes",
-        );
-      }
+      await openPinWindow(note.id);
       await onNotesChanged();
       onFeedback("已存入知识库并钉在桌面");
     } catch (error) {
@@ -184,15 +188,112 @@ export default function WebSearchModal({
     }
   };
 
+  const openPinWindow = async (noteId: number) => {
+    const api = window.pywebview?.api;
+    if (api?.open_pin_window) {
+      await api.open_pin_window(noteId);
+    } else {
+      window.open(
+        `/?pin=${noteId}`,
+        `toppage-pin-${noteId}`,
+        "width=340,height=240,popup=yes",
+      );
+    }
+  };
+
+  const parseCompareUrls = (): string[] =>
+    compareUrls
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+  const handleCompare = async () => {
+    const urls = parseCompareUrls();
+    if (urls.length < 2 || urls.length > 5) {
+      onFeedback("请提供 2~5 个合法 URL（每行一个）");
+      return;
+    }
+    setCompareLoading(true);
+    setCompareSaved(null);
+    try {
+      const response = await webCompare({
+        urls,
+        focus: compareFocus.trim(),
+        auto_save: false,
+      });
+      setCompareResult(response);
+      if (response.saved) {
+        setCompareSaved(response.saved);
+      }
+    } catch (error) {
+      onFeedback(errorMessage(error));
+    } finally {
+      setCompareLoading(false);
+    }
+  };
+
+  const ensureCompareSaved = async (): Promise<SavedReportResult | null> => {
+    if (!compareResult) {
+      return null;
+    }
+    if (compareSaved) {
+      return compareSaved;
+    }
+    const savedReport = await saveWebCompare({
+      title: compareTitle,
+      focus: compareResult.focus,
+      content: compareResult.answer,
+      urls: compareResult.urls,
+      pages: compareResult.pages,
+    });
+    setCompareSaved(savedReport);
+    onKnowledgeSaved();
+    return savedReport;
+  };
+
+  const handleCompareSave = async () => {
+    if (!compareResult || compareSaving) {
+      return;
+    }
+    setCompareSaving(true);
+    try {
+      const savedReport = await ensureCompareSaved();
+      if (savedReport) {
+        onFeedback(`已存入知识库：${savedReport.filename}`);
+      }
+    } catch (error) {
+      onFeedback(errorMessage(error));
+    } finally {
+      setCompareSaving(false);
+    }
+  };
+
+  const handleComparePin = async () => {
+    if (!compareResult || comparePinning) {
+      return;
+    }
+    setComparePinning(true);
+    try {
+      await ensureCompareSaved();
+      const note = await createNote({
+        title: compareTitle,
+        content: compareResult.answer,
+        is_pinned: true,
+        source: "web_compare",
+      });
+      await openPinWindow(note.id);
+      await onNotesChanged();
+      onFeedback("已存入知识库并钉在桌面");
+    } catch (error) {
+      onFeedback(errorMessage(error));
+    } finally {
+      setComparePinning(false);
+    }
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,31,35,0.18)] p-4"
-      onClick={onClose}
-    >
-      <div
-        className="flex max-h-[84vh] w-full max-w-[720px] flex-col rounded border border-line bg-canvas"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,31,35,0.18)] p-4">
+      <div className="flex max-h-[84vh] min-h-0 w-full max-w-[720px] flex-col overflow-hidden rounded border border-line bg-canvas">
         <div className="flex shrink-0 items-center justify-between border-b border-line bg-card px-4 py-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
@@ -200,15 +301,43 @@ export default function WebSearchModal({
             </p>
             <h2 className="text-sm font-semibold text-ink">联网搜索</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent"
-          >
-            关闭
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setTab("search")}
+                className={`rounded border px-2 py-1 text-[11px] ${
+                  tab === "search"
+                    ? "border-accent bg-inset font-medium text-accent"
+                    : "border-line bg-card text-muted hover:border-accent hover:text-ink"
+                }`}
+              >
+                联网搜索
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("compare")}
+                className={`rounded border px-2 py-1 text-[11px] ${
+                  tab === "compare"
+                    ? "border-accent bg-inset font-medium text-accent"
+                    : "border-line bg-card text-muted hover:border-accent hover:text-ink"
+                }`}
+              >
+                多页对比
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent"
+            >
+              关闭
+            </button>
+          </div>
         </div>
 
+        {tab === "search" ? (
+          <>
         <div className="shrink-0 space-y-2 border-b border-line bg-card px-4 py-3">
           <div className="flex gap-2">
             <input
@@ -282,6 +411,33 @@ export default function WebSearchModal({
           ) : null}
         </div>
 
+        {result ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-card px-4 py-2">
+            <span className="font-mono text-[10px] text-muted">
+              {result.channel_label} · {result.mode === "deep" ? "深度" : "极速"} ·{" "}
+              {result.sources.length} 个来源 · {Math.round(result.duration_ms)}ms
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={saving || pinning}
+                onClick={() => void handleSave()}
+                className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? "保存中…" : saved ? "已存入知识库" : "存入知识库"}
+              </button>
+              <button
+                type="button"
+                disabled={saving || pinning}
+                onClick={() => void handlePin()}
+                className="rounded border border-accent bg-accent px-2 py-1 text-[11px] font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {pinning ? "处理中…" : "钉在桌面"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           {!result ? (
             <p className="rounded border border-dashed border-line bg-card px-3 py-8 text-center text-xs text-muted">
@@ -302,31 +458,6 @@ export default function WebSearchModal({
                   英文检索词：{result.rewritten_queries.join(" · ")}
                 </p>
               ) : null}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-line bg-card px-3 py-2">
-                <span className="font-mono text-[10px] text-muted">
-                  {result.channel_label} · {result.mode === "deep" ? "深度" : "极速"} ·{" "}
-                  {result.sources.length} 个来源 · {Math.round(result.duration_ms)}ms
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={saving || pinning}
-                    onClick={() => void handleSave()}
-                    className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {saving ? "保存中…" : saved ? "已存入知识库" : "存入知识库"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving || pinning}
-                    onClick={() => void handlePin()}
-                    className="rounded border border-accent bg-accent px-2 py-1 text-[11px] font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {pinning ? "处理中…" : "钉在桌面"}
-                  </button>
-                </div>
-              </div>
 
               {saved ? (
                 <p className="truncate font-mono text-[10px] text-muted" title={saved.path}>
@@ -388,6 +519,154 @@ export default function WebSearchModal({
             </>
           )}
         </div>
+          </>
+        ) : (
+          <>
+            <div className="shrink-0 space-y-2 border-b border-line bg-card px-4 py-3">
+              <textarea
+                value={compareUrls}
+                onChange={(event) => setCompareUrls(event.target.value)}
+                rows={3}
+                placeholder={"每行粘贴一个网页 URL（2~5 条）\nhttps://example.com/a\nhttps://example.com/b"}
+                className="thin-scrollbar w-full resize-none rounded border border-line bg-inset px-2.5 py-2 font-mono text-[11px] text-ink outline-none placeholder:text-muted focus:border-accent"
+              />
+              <div className="flex gap-2">
+                <input
+                  value={compareFocus}
+                  onChange={(event) => setCompareFocus(event.target.value)}
+                  placeholder="可选关注维度，例如：核心参数与优缺点"
+                  className="h-8 min-w-0 flex-1 rounded border border-line bg-inset px-2.5 text-xs text-ink outline-none placeholder:text-muted focus:border-accent"
+                />
+                <button
+                  type="button"
+                  disabled={compareLoading}
+                  onClick={() => void handleCompare()}
+                  className="h-8 shrink-0 rounded border border-accent bg-accent px-3 text-xs font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {compareLoading ? "对比中…" : "开始对比"}
+                </button>
+              </div>
+              {channelInfo ? (
+                <p className="font-mono text-[10px] text-muted">
+                  单页抓取超时 {channelInfo.fetch_timeout_s}s ·{" "}
+                  {channelInfo.llm_configured
+                    ? "LLM 已就绪"
+                    : "LLM 未配置 · 将降级返回各页摘录"}
+                </p>
+              ) : null}
+            </div>
+
+            {compareResult ? (
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-card px-4 py-2">
+                <span className="font-mono text-[10px] text-muted">
+                  {compareResult.pages.filter((page) => page.fetched).length}/
+                  {compareResult.pages.length} 页成功 ·{" "}
+                  {Math.round(compareResult.duration_ms)}ms
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={compareSaving || comparePinning}
+                    onClick={() => void handleCompareSave()}
+                    className="rounded border border-line bg-card px-2 py-1 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {compareSaving
+                      ? "保存中…"
+                      : compareSaved
+                        ? "已存入知识库"
+                        : "存入知识库"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={compareSaving || comparePinning}
+                    onClick={() => void handleComparePin()}
+                    className="rounded border border-accent bg-accent px-2 py-1 text-[11px] font-medium text-card hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {comparePinning ? "处理中…" : "钉在桌面"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+              {!compareResult ? (
+                <p className="rounded border border-dashed border-line bg-card px-3 py-8 text-center text-xs text-muted">
+                  {compareLoading
+                    ? "正在并行抓取各页正文并提纯对比…"
+                    : "贴入 2~5 个 URL，可选填写关注维度；单页失败或超时不会中断整体对比"}
+                </p>
+              ) : (
+                <>
+                  {compareResult.degraded_no_llm || compareResult.notice ? (
+                    <div className="rounded border border-accent bg-card px-3 py-2 text-[11px] text-accent">
+                      {compareResult.notice ||
+                        "未配置 fast_text API Key，已降级返回各页清洗后的纯文本摘录"}
+                    </div>
+                  ) : null}
+
+                  {compareSaved ? (
+                    <p
+                      className="truncate font-mono text-[10px] text-muted"
+                      title={compareSaved.path}
+                    >
+                      已落盘：{compareSaved.filename}
+                    </p>
+                  ) : null}
+
+                  <div className="whitespace-pre-wrap break-words rounded border border-line bg-card p-3 text-xs leading-relaxed text-ink">
+                    {compareResult.answer}
+                  </div>
+
+                  <div className="min-w-0 space-y-1.5">
+                    <p className="font-mono text-[10px] uppercase tracking-widest text-muted">
+                      页面抓取情况
+                    </p>
+                    <ul className="space-y-1.5">
+                      {compareResult.pages.map((page) => (
+                        <li
+                          key={`${page.index}-${page.url}`}
+                          className="shrink-0 rounded border border-line bg-card px-3 py-2"
+                        >
+                          <div className="flex items-start gap-2">
+                            <span className="shrink-0 rounded border border-accent px-1 font-mono text-[10px] text-accent">
+                              {page.index}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <a
+                                  href={page.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="truncate text-xs font-medium text-ink hover:text-accent hover:underline"
+                                  title={page.url}
+                                >
+                                  {page.title || page.domain}
+                                </a>
+                                <span className="shrink-0 font-mono text-[10px] text-muted">
+                                  {page.domain}
+                                </span>
+                                {page.fetched ? (
+                                  <span className="shrink-0 rounded border border-line bg-inset px-1 font-mono text-[10px] text-muted">
+                                    正文
+                                  </span>
+                                ) : null}
+                              </div>
+                              {!page.fetched ? (
+                                <p className="mt-1 break-all text-[11px] text-danger">
+                                  {page.error || "抓取失败"}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

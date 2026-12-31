@@ -56,6 +56,13 @@ def favicon():
     return Response(status_code=204)
 
 
+@app.post("/api/desktop/wakeup")
+def wakeup_desktop():
+    from . import desktop as desktop_shell
+
+    return desktop_shell.wakeup_main_window()
+
+
 @app.post("/api/scan")
 def scan_all():
     # 每次扫描前重新读取 config.yaml，修改 scan_roots 后无需重启即可生效

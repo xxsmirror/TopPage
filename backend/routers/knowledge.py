@@ -31,6 +31,21 @@ class SaveReportRequest(BaseModel):
     channel: str = "default"
     sources: list[dict] = Field(default_factory=list)
 
+
+class WebCompareRequest(BaseModel):
+    urls: list[str] = Field(default_factory=list)
+    focus: str = ""
+    auto_save: bool = False
+
+
+class SaveCompareRequest(BaseModel):
+    title: str = ""
+    focus: str = ""
+    content: str
+    urls: list[str] = Field(default_factory=list)
+    pages: list[dict] = Field(default_factory=list)
+
+
 ALLOWED_DOC_TYPES = {"local_doc", "web_report", "web_compare"}
 REPORT_DOC_TYPES = {"web_report", "web_compare"}
 
@@ -152,6 +167,22 @@ def save_report(payload: SaveReportRequest):
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
+@router.post("/save-compare")
+def save_compare_report(payload: SaveCompareRequest):
+    config = load_config()
+    try:
+        return web_search.save_compare(
+            title=payload.title,
+            focus=payload.focus,
+            content=payload.content,
+            urls=payload.urls,
+            pages=payload.pages,
+            config=config,
+        )
+    except web_search.WebSearchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
 @web_router.get("/channels")
 def list_web_channels():
     config = load_config()
@@ -179,6 +210,20 @@ async def web_search_endpoint(payload: WebSearchRequest):
             payload.query,
             mode=payload.mode,
             channel=payload.channel,
+            auto_save=payload.auto_save,
+            config=config,
+        )
+    except web_search.WebSearchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@web_router.post("/compare")
+async def web_compare_endpoint(payload: WebCompareRequest):
+    config = load_config()
+    try:
+        return await web_search.compare(
+            payload.urls,
+            focus=payload.focus,
             auto_save=payload.auto_save,
             config=config,
         )

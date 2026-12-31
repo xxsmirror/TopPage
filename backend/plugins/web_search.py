@@ -28,6 +28,8 @@ PROVIDER_ENDPOINTS = {
     "brave": "https://api.search.brave.com/res/v1/web/search",
 }
 MODES = ("fast", "deep")
+COMPARE_MIN_URLS = 2
+COMPARE_MAX_URLS = 5
 DEFAULT_FETCH_TIMEOUT_S = 3.0
 DEFAULT_MAX_FETCH_PAGES = 5
 SEARCH_TIMEOUT_S = 15.0
@@ -35,8 +37,17 @@ MAX_RESULTS = 8
 MAX_EXCERPT_CHARS = 6000
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) TopPage/0.1 Safari/537.36"
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
 )
+BROWSER_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": (
+        "text/html,application/xhtml+xml,application/xml;q=0.9,"
+        "image/avif,image/webp,image/apng,*/*;q=0.8"
+    ),
+    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+}
 CHINESE_RE = re.compile(r"[\u4e00-\u9fff]")
 LIST_MARKER_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)、:])\s*")
 
@@ -48,6 +59,11 @@ DEEP_SYSTEM_PROMPT = (
     "你是 TopPage 的深度调研助手。请综合给定的编号网页正文，用中文输出结构化 Markdown 报告，"
     "包含「核心结论」「关键要点」「参考链接」等小节；正文中引用来源时使用 [1][2] 角标，"
     "「参考链接」中列出全部来源的完整 URL，禁止编造正文中不存在的事实。"
+)
+COMPARE_SYSTEM_PROMPT = (
+    "你是 TopPage 的多网页横向对比助手。请仅基于给定的编号网页正文，用中文输出标准 Markdown 横向对比表"
+    "（首列为对比维度，其余各列对应来源 [1][2]），随后给出「关键分歧」与「结论要点」小节；"
+    "若某页抓取失败需在表中注明「抓取失败」，禁止编造正文中不存在的信息。"
 )
 
 
@@ -316,10 +332,19 @@ async def _provider_search(
 
 
 def create_async_client(proxy: str = "") -> httpx.AsyncClient:
-    kwargs: dict[str, Any] = {"timeout": SEARCH_TIMEOUT_S}
+    kwargs: dict[str, Any] = {
+        "timeout": SEARCH_TIMEOUT_S,
+        "headers": dict(BROWSER_HEADERS),
+    }
     if proxy:
         kwargs["proxy"] = proxy
     return httpx.AsyncClient(**kwargs)
+
+
+def _http_error_message(status_code: int) -> str:
+    if status_code == 429:
+        return "HTTP 429（目标站点限流，可稍后重试或切换代理节点）"
+    return f"HTTP {status_code}"
 
 
 def _rewrite_queries(
@@ -451,7 +476,7 @@ async def _fetch_page_excerpt(
                 url,
                 follow_redirects=True,
                 timeout=timeout_s,
-                headers={"User-Agent": USER_AGENT},
+                headers=dict(BROWSER_HEADERS),
             ),
             timeout=timeout_s,
         )
@@ -459,6 +484,7 @@ async def _fetch_page_excerpt(
         logger.info("网页抓取失败，回退摘要 %s: %s", url, type(exc).__name__)
         return fallback
     if response.status_code >= 400:
+        fallback["error"] = _http_error_message(response.status_code)
         return fallback
     html = response.text or ""
     try:
@@ -687,6 +713,310 @@ async def search(
             "notice": notice,
             "answer": answer,
             "sources": sources,
+            "saved": saved,
+            "duration_ms": round((time.perf_counter() - started_at) * 1000, 2),
+        }
+    finally:
+        if owns_client:
+            await client.aclose()
+
+
+def validate_compare_urls(urls: list[str] | None) -> list[str]:
+    """校验多页对比 URL：2~5 条且为合法 http/https 链接。"""
+    cleaned: list[str] = []
+    for raw in urls or []:
+        url = str(raw or "").strip()
+        if not url:
+            continue
+        try:
+            parsed = urlparse(url)
+            hostname = parsed.hostname
+        except ValueError as exc:
+            raise WebSearchError(f"非法 URL：{url}") from exc
+        if parsed.scheme.lower() not in ("http", "https") or not hostname:
+            raise WebSearchError(f"非法 URL（仅支持 http/https）：{url}")
+        cleaned.append(url)
+    if not (COMPARE_MIN_URLS <= len(cleaned) <= COMPARE_MAX_URLS):
+        raise WebSearchError(
+            f"多页对比需要提供 {COMPARE_MIN_URLS}~{COMPARE_MAX_URLS} 个合法 URL"
+        )
+    return cleaned
+
+
+async def _fetch_compare_page(
+    client: httpx.AsyncClient,
+    index: int,
+    url: str,
+    timeout_s: float,
+) -> dict[str, Any]:
+    """抓取单页并用 trafilatura 抽取正文；失败/超时仅标注原因，不抛出异常。"""
+    domain = extract_domain(url)
+    page: dict[str, Any] = {
+        "index": index,
+        "url": url,
+        "domain": domain,
+        "title": domain,
+        "fetched": False,
+        "error": None,
+        "excerpt": "",
+    }
+    try:
+        response = await asyncio.wait_for(
+            client.get(
+                url,
+                follow_redirects=True,
+                timeout=timeout_s,
+                headers=dict(BROWSER_HEADERS),
+            ),
+            timeout=timeout_s,
+        )
+    except (asyncio.TimeoutError, httpx.TimeoutException):
+        page["error"] = "抓取超时"
+        return page
+    except Exception as exc:  # DNS、TLS、连接拒绝等单页故障不中断整体任务
+        logger.info("多页对比抓取失败 %s: %s", url, type(exc).__name__)
+        page["error"] = f"抓取失败（{type(exc).__name__}）"
+        return page
+    if response.status_code >= 400:
+        page["error"] = _http_error_message(response.status_code)
+        return page
+    html = response.text or ""
+    try:
+        extracted = await asyncio.to_thread(trafilatura.extract, html)
+    except Exception as exc:
+        logger.info("多页对比正文抽取失败 %s: %s", url, type(exc).__name__)
+        page["error"] = f"正文抽取失败（{type(exc).__name__}）"
+        return page
+    text = (extracted or "").strip()
+    if not text:
+        page["error"] = "正文抽取为空"
+        return page
+    try:
+        metadata = trafilatura.extract_metadata(html)
+        meta_title = getattr(metadata, "title", None) if metadata else None
+        if meta_title:
+            page["title"] = str(meta_title).strip()[:120] or domain
+    except Exception:
+        pass
+    page["fetched"] = True
+    page["excerpt"] = text[:MAX_EXCERPT_CHARS]
+    return page
+
+
+def _format_pages_for_llm(pages: list[dict[str, Any]]) -> str:
+    blocks: list[str] = []
+    for page in pages:
+        if page.get("fetched"):
+            body = page.get("excerpt") or "（无正文）"
+        else:
+            body = f"（抓取失败：{page.get('error') or '未知原因'}）"
+        blocks.append(
+            f"[{page['index']}] {page.get('title') or page['domain']}\n"
+            f"URL: {page['url']}\n"
+            f"内容: {body}"
+        )
+    return "\n\n".join(blocks)
+
+
+def _degraded_compare_markdown(focus: str, pages: list[dict[str, Any]]) -> str:
+    lines = ["## 多网页对比", ""]
+    if focus:
+        lines.extend([f"**关注维度**：{focus}", ""])
+    lines.extend(
+        [
+            "> 未配置 fast_text 模型 API Key，已跳过 AI 对比综合，直接返回各页清洗后的纯文本摘录。",
+            "",
+            "### 各页摘录",
+            "",
+        ]
+    )
+    for page in pages:
+        lines.extend(
+            [
+                f"### [{page['index']}] {page.get('title') or page['domain']}",
+                f"- 链接: {page['url']}",
+                f"- 来源: {page['domain']}",
+            ]
+        )
+        if page.get("fetched"):
+            lines.extend(["", page.get("excerpt") or "", ""])
+        else:
+            lines.extend([f"- 抓取失败: {page.get('error') or '未知原因'}", ""])
+    return "\n".join(lines).strip()
+
+
+def _synthesize_compare(
+    focus: str,
+    pages: list[dict[str, Any]],
+    config: dict[str, Any] | None,
+    llm_http_client: Any = None,
+) -> str:
+    messages = [
+        {"role": "system", "content": COMPARE_SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                f"关注维度：{focus or '综合对比'}\n\n"
+                f"网页内容：\n{_format_pages_for_llm(pages)}"
+            ),
+        },
+    ]
+    return llm_client.call_chat_completion(
+        "fast_text",
+        messages,
+        config=config,
+        client=llm_http_client,
+        temperature=0.0,
+        max_tokens=2048,
+    )
+
+
+def save_compare(
+    *,
+    title: str = "",
+    focus: str = "",
+    content: str,
+    urls: list[str] | None = None,
+    pages: list[dict[str, Any]] | None = None,
+    config: dict[str, Any] | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """把多页对比结果落盘为 data/reports/YYYY-MM-DD_compare_<slug>.md 并索引进知识库。"""
+    body_text = (content or "").strip()
+    if not body_text:
+        raise WebSearchError("对比结果内容不能为空")
+    final_title = (title or focus or "多网页对比报告").strip()[:80] or "多网页对比报告"
+    knowledge_cfg = doc_indexer.get_knowledge_config(config)
+    reports_dir = doc_indexer.get_reports_dir(config)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+
+    stamp = date.today().isoformat()
+    slug = _slugify(focus or final_title)
+    report_path = reports_dir / f"{stamp}_compare_{slug}.md"
+    suffix = 2
+    while report_path.exists():
+        report_path = reports_dir / f"{stamp}_compare_{slug}-{suffix}.md"
+        suffix += 1
+
+    markdown = (
+        body_text
+        if body_text.lstrip().startswith("# ")
+        else f"# {final_title}\n\n{body_text}"
+    )
+    if not markdown.endswith("\n"):
+        markdown += "\n"
+    report_path.write_text(markdown, encoding="utf-8")
+
+    source_meta = {
+        "focus": focus,
+        "urls": [str(url) for url in (urls or [])],
+        "pages": [
+            {
+                "index": page.get("index"),
+                "url": page.get("url", ""),
+                "domain": page.get("domain", ""),
+                "title": page.get("title", ""),
+                "fetched": bool(page.get("fetched")),
+                "error": page.get("error"),
+            }
+            for page in (pages or [])
+            if isinstance(page, dict)
+        ],
+        "generated_at": now_iso(),
+    }
+    db.init_db(db_path)
+    with db.session(db_path) as conn:
+        with db.transaction(conn):
+            doc_id, chunk_count = doc_indexer.index_generated_doc(
+                conn,
+                report_path,
+                "web_compare",
+                final_title,
+                markdown,
+                source_meta,
+                chunk_size=knowledge_cfg["chunk_size"],
+            )
+    return {
+        "ok": True,
+        "doc_id": doc_id,
+        "doc_type": "web_compare",
+        "title": final_title,
+        "path": normalize_path(report_path),
+        "filename": report_path.name,
+        "chunk_count": chunk_count,
+        "file_size": report_path.stat().st_size,
+    }
+
+
+async def compare(
+    urls: list[str],
+    *,
+    focus: str = "",
+    auto_save: bool = False,
+    config: dict[str, Any] | None = None,
+    http_client: httpx.AsyncClient | None = None,
+    llm_http_client: Any = None,
+) -> dict[str, Any]:
+    started_at = time.perf_counter()
+    clean_urls = validate_compare_urls(urls)
+    focus_text = (focus or "").strip()
+    cfg = get_web_search_config(config)
+
+    owns_client = http_client is None
+    client = http_client if http_client is not None else create_async_client(cfg["proxy"])
+    try:
+        pages = list(
+            await asyncio.gather(
+                *(
+                    _fetch_compare_page(client, index, url, cfg["fetch_timeout_s"])
+                    for index, url in enumerate(clean_urls, start=1)
+                )
+            )
+        )
+        successful = [page for page in pages if page["fetched"]]
+        llm_ready = is_llm_configured(config)
+        degraded = False
+        notice = ""
+        if not llm_ready:
+            degraded = True
+            notice = "未配置 fast_text 模型 API Key，已降级返回各页清洗后的纯文本摘录"
+            answer = _degraded_compare_markdown(focus_text, pages)
+        elif not successful:
+            notice = "所有网页抓取失败，未能生成 AI 对比表"
+            answer = _degraded_compare_markdown(focus_text, pages)
+        else:
+            try:
+                answer = await asyncio.to_thread(
+                    _synthesize_compare,
+                    focus_text,
+                    pages,
+                    config,
+                    llm_http_client,
+                )
+            except llm_client.LLMError as exc:
+                degraded = True
+                notice = f"模型综合失败，已降级返回各页摘录：{exc}"
+                answer = _degraded_compare_markdown(focus_text, pages)
+
+        saved = None
+        if auto_save and answer:
+            saved = await asyncio.to_thread(
+                save_compare,
+                title=focus_text[:60] or "多网页对比",
+                focus=focus_text,
+                content=answer,
+                urls=clean_urls,
+                pages=pages,
+                config=config,
+            )
+
+        return {
+            "urls": clean_urls,
+            "focus": focus_text,
+            "degraded_no_llm": degraded,
+            "notice": notice,
+            "answer": answer,
+            "pages": pages,
             "saved": saved,
             "duration_ms": round((time.perf_counter() - started_at) * 1000, 2),
         }

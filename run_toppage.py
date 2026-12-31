@@ -10,4 +10,4 @@ if str(ROOT) not in sys.path:
 from backend.desktop import main  # noqa: E402
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

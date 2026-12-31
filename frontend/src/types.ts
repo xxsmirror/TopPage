@@ -144,6 +144,27 @@ export interface WebSearchResponse {
   duration_ms: number;
 }
 
+export interface WebComparePage {
+  index: number;
+  url: string;
+  domain: string;
+  title: string;
+  fetched: boolean;
+  error: string | null;
+  excerpt: string;
+}
+
+export interface WebCompareResponse {
+  urls: string[];
+  focus: string;
+  degraded_no_llm: boolean;
+  notice: string;
+  answer: string;
+  pages: WebComparePage[];
+  saved: SavedReportResult | null;
+  duration_ms: number;
+}
+
 export type ClipboardContentType = "text" | "url" | "json";
 
 export interface ClipboardEntry {

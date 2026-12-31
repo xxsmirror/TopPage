@@ -21,6 +21,8 @@ import type {
   Slot,
   VoiceConfigResult,
   VoiceStyle,
+  WebComparePage,
+  WebCompareResponse,
   WebSearchChannelsResponse,
   WebSearchMode,
   WebSearchResponse,
@@ -346,6 +348,30 @@ export function saveWebReport(payload: {
   sources: WebSearchSource[];
 }): Promise<SavedReportResult> {
   return request<SavedReportResult>("/api/knowledge/save-report", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function webCompare(payload: {
+  urls: string[];
+  focus?: string;
+  auto_save?: boolean;
+}): Promise<WebCompareResponse> {
+  return request<WebCompareResponse>("/api/web/compare", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function saveWebCompare(payload: {
+  title: string;
+  focus: string;
+  content: string;
+  urls: string[];
+  pages: WebComparePage[];
+}): Promise<SavedReportResult> {
+  return request<SavedReportResult>("/api/knowledge/save-compare", {
     method: "POST",
     body: JSON.stringify(payload),
   });

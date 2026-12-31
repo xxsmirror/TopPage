@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import ctypes
 import json
 import logging
@@ -10,11 +11,17 @@ import time
 from ctypes import wintypes
 from typing import Any
 
+import httpx
+
 from . import db
 from .config import load_config
 from .utils import now_iso
 
 logger = logging.getLogger("toppage.desktop")
+
+SINGLE_INSTANCE_MUTEX_NAME = r"Global\TopPage_SingleInstance_Mutex"
+ERROR_ALREADY_EXISTS = 183
+WAKEUP_TIMEOUT_S = 2.0
 
 HOTKEY_ID = 0x544F
 CLEAN_HOTKEY_ID = 0x5450
@@ -69,6 +76,89 @@ SPECIAL_KEYS = {
     ".": 0xBE,
     "/": 0xBF,
 }
+
+
+class SingleInstanceGuard:
+    """Windows 原生互斥锁，确保 TopPage 全局单实例运行。"""
+
+    def __init__(self, mutex_name: str = SINGLE_INSTANCE_MUTEX_NAME) -> None:
+        self.mutex_name = mutex_name
+        self.handle: Any = None
+        self.already_running = False
+
+    def acquire(self) -> bool:
+        """返回 True 表示当前进程拿到互斥锁；False 表示已有实例在运行。"""
+        if sys.platform != "win32":
+            return True
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateMutexW.argtypes = [
+            wintypes.LPVOID,
+            wintypes.BOOL,
+            wintypes.LPCWSTR,
+        ]
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        kernel32.GetLastError.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        handle = kernel32.CreateMutexW(None, False, self.mutex_name)
+        last_error = int(kernel32.GetLastError())
+        if last_error == ERROR_ALREADY_EXISTS:
+            self.already_running = True
+            if handle:
+                kernel32.CloseHandle(handle)
+            return False
+        if not handle:
+            logger.warning("创建单实例互斥锁失败，跳过单实例检查继续启动")
+            return True
+        self.handle = handle
+        return True
+
+    def release(self) -> None:
+        handle = self.handle
+        self.handle = None
+        if not handle or sys.platform != "win32":
+            return
+        try:
+            ctypes.windll.kernel32.CloseHandle(handle)
+        except Exception:
+            logger.exception("释放单实例互斥锁失败")
+
+
+def notify_existing_instance(base_url: str, timeout_s: float = WAKEUP_TIMEOUT_S) -> bool:
+    """向已运行实例发送唤醒请求；失败仅记录日志，不阻塞新进程退出。"""
+    url = f"{base_url.rstrip('/')}/api/desktop/wakeup"
+    try:
+        response = httpx.post(url, timeout=timeout_s)
+        return response.status_code < 400
+    except Exception as exc:
+        logger.warning("唤醒已有 TopPage 实例失败: %s", type(exc).__name__)
+        return False
+
+
+_active_shell: "DesktopShell | None" = None
+
+
+def get_active_shell() -> "DesktopShell | None":
+    return _active_shell
+
+
+def wakeup_main_window() -> dict[str, Any]:
+    """供 /api/desktop/wakeup 调用：安全显示并置前已有主窗口。"""
+    shell = _active_shell
+    if shell is None:
+        return {"ok": False, "shown": False, "detail": "桌面壳尚未运行"}
+    shown = shell.show_main_window()
+    return {"ok": shown, "shown": shown}
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="TopPage")
+    parser.add_argument(
+        "--minimized",
+        action="store_true",
+        help="启动后直接缩进系统托盘，不弹出主窗口（适合开机自启）",
+    )
+    return parser.parse_args(argv)
 
 
 def _make_radio_action(callback: Any, value: str) -> Any:
@@ -129,7 +219,8 @@ class JsBridge:
 
 
 class DesktopShell:
-    def __init__(self) -> None:
+    def __init__(self, minimized: bool = False) -> None:
+        self._minimized = minimized
         config = load_config()
         server_cfg = config.get("server", {}) or {}
         desktop_cfg = config.get("desktop", {}) or {}
@@ -167,7 +258,7 @@ class DesktopShell:
         self._pin_lock = threading.Lock()
         self._bridge = JsBridge(self)
 
-        self._main_visible = True
+        self._main_visible = not minimized
         self._quitting = False
         self._drop_registered = False
         self._tray_icon: Any = None
@@ -181,12 +272,18 @@ class DesktopShell:
     def run(self) -> None:
         import webview
 
+        global _active_shell
         self._start_server()
         db.init_db()
         self._create_main_window()
         self._restore_pinned_windows()
-        webview.start(self._post_start)
-        self._shutdown()
+        _active_shell = self
+        try:
+            webview.start(self._post_start)
+        finally:
+            if _active_shell is self:
+                _active_shell = None
+            self._shutdown()
 
     def _start_server(self) -> None:
         import uvicorn
@@ -232,6 +329,7 @@ class DesktopShell:
             min_size=(920, 620),
             js_api=self._bridge,
             text_select=True,
+            hidden=self._minimized,
             background_color="#E6E8EB",
         )
         self._main_window = window
@@ -247,8 +345,10 @@ class DesktopShell:
             self.open_pin_window(int(row["id"]))
 
     def _post_start(self) -> None:
-        if self._main_window is not None:
+        if self._main_window is not None and not self._minimized:
             self._main_window.events.shown.wait(10)
+        elif self._minimized:
+            self._main_visible = False
         self._start_tray()
         self._start_hotkey()
         self._start_clipboard_watcher()
@@ -360,11 +460,39 @@ class DesktopShell:
                 window.hide()
                 self._main_visible = False
             else:
-                window.show()
-                window.restore()
-                self._main_visible = True
+                self.show_main_window()
         except Exception:
             logger.exception("切换主窗口显示状态失败")
+
+    def show_main_window(self) -> bool:
+        """显示、恢复并置前主窗口；供托盘、热键与 /api/desktop/wakeup 复用。"""
+        window = self._main_window
+        if window is None or self._quitting:
+            return False
+        try:
+            window.show()
+            try:
+                window.restore()
+            except Exception:
+                pass
+            self._main_visible = True
+            self._bring_main_to_front()
+            return True
+        except Exception:
+            logger.exception("唤起主窗口失败")
+            return False
+
+    def _bring_main_to_front(self) -> None:
+        if sys.platform != "win32":
+            return
+        try:
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, "TopPage")
+            if hwnd:
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                user32.SetForegroundWindow(hwnd)
+        except Exception:
+            logger.debug("置前主窗口失败", exc_info=True)
 
     def _start_tray(self) -> None:
         def run_tray() -> None:
@@ -981,13 +1109,28 @@ class DesktopShell:
             self._server.should_exit = True
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
-    shell = DesktopShell()
-    shell.run()
+    args = parse_args(argv)
+    config = load_config()
+    server_cfg = config.get("server", {}) or {}
+    host = str(server_cfg.get("host", "127.0.0.1"))
+    port = int(server_cfg.get("port", 18420))
+    base_url = f"http://{host}:{port}"
+
+    guard = SingleInstanceGuard()
+    if not guard.acquire():
+        logger.info("检测到 TopPage 已在运行，正在唤醒已有主窗口并退出当前实例")
+        notify_existing_instance(base_url)
+        return
+    try:
+        shell = DesktopShell(minimized=args.minimized)
+        shell.run()
+    finally:
+        guard.release()
 
 
 if __name__ == "__main__":
