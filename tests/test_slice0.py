@@ -10,7 +10,7 @@ from backend.app import app
 
 
 def test_health_endpoint(isolated_db):
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.get("/api/health")
 
     assert response.status_code == 200

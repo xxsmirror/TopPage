@@ -21,5 +21,5 @@ TopPage 是 Windows 本地个人中控台，核心设计哲学是**顺应人类�
 
 ## 4. 切片开发工作流（必须严格遵守）
 - 每次只执行用户指定的单个 Slice，**禁止越界提前开发下一片功能**。
-- 详细需求与接口契约见 `docs/spec.md`（一期基线）与 `docs/spec-phase2.md`（二期扩展）。。
+- 详细需求与接口契约见 `docs/SPEC.md`（一期基线）、`docs/SPEC-PHASE2.md`（二期扩展）与 `docs/SPEC-PHASE3.md`（三期扩展）。
 - 每个 Slice 结束前必须跑通对应的自动化验收（`pytest` / `npm run build`），验收通过后汇报变更清单，等待用户确认并执行 Git Commit。

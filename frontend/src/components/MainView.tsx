@@ -480,6 +480,7 @@ export default function MainView() {
             setDrawerOpen(false);
             setClipboardOpen(true);
           }}
+          onOpenDrafts={() => setClipboardOpen(false)}
           onRefresh={refreshNotes}
           onFeedback={showFeedback}
         />

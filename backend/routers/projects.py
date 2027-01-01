@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from fastapi import APIRouter, HTTPException, Query
@@ -7,7 +8,12 @@ from pydantic import BaseModel, Field
 
 from .. import db, scanner
 from ..config import load_config
-from ..utils import now_iso, serialize_project, sync_project_fts
+from ..utils import (
+    now_iso,
+    parse_sub_actions,
+    serialize_project,
+    sync_project_fts,
+)
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -168,7 +174,30 @@ def delete_project(project_id: int):
             "SELECT path FROM indexed_files WHERE project_id = ?",
             (project_id,),
         ).fetchall()
+        now = now_iso()
         with db.transaction(conn):
+            # 清理其他活跃槽位 sub_actions 中指向该项目的悬空引用
+            slot_rows = conn.execute(
+                "SELECT id, sub_actions FROM projects WHERE status = 'active' AND id != ?",
+                (project_id,),
+            ).fetchall()
+            for slot_row in slot_rows:
+                actions = parse_sub_actions(slot_row["sub_actions"])
+                filtered = [
+                    item
+                    for item in actions
+                    if not (
+                        isinstance(item, dict)
+                        and str(item.get("project_id")) == str(project_id)
+                    )
+                ]
+                if len(filtered) == len(actions):
+                    continue
+                conn.execute(
+                    "UPDATE projects SET sub_actions = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(filtered, ensure_ascii=False), now, slot_row["id"]),
+                )
+                sync_project_fts(conn, int(slot_row["id"]))
             for file_row in file_rows:
                 db.delete_fts(conn, "file", file_row["path"])
             db.delete_fts(conn, "project", project_id)

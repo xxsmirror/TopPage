@@ -19,6 +19,7 @@ from ..utils import now_iso
 logger = logging.getLogger("toppage.clipboard")
 
 CONTENT_TYPES = ("text", "url", "json")
+MAX_CONTENT_BYTES = 50 * 1024
 
 TRACKING_PARAMS = frozenset(
     {
@@ -156,6 +157,8 @@ def ingest_content(
 ) -> dict[str, Any]:
     if not isinstance(content, str) or not content.strip():
         raise ValueError("剪贴板内容为空")
+    if len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
+        raise ValueError("剪贴板内容超过 50KB 上限，已跳过")
     if content_type is not None and content_type not in CONTENT_TYPES:
         raise ValueError(f"不支持的 content_type: {content_type}")
 
@@ -411,6 +414,12 @@ class ClipboardWatcher:
         try:
             with db.session() as conn:
                 entry = ingest_content(conn, content, config=self._config)
+        except ValueError as exc:
+            # 超长/空内容等可预期跳过场景：记录原因并标记已见，避免轮询反复触发
+            self.last_error = str(exc)
+            self._last_content = content
+            logger.info("剪贴板内容已跳过: %s", exc)
+            return None
         except Exception as exc:
             self.last_error = str(exc)
             logger.exception("剪贴板历史入库失败")

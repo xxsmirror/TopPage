@@ -270,19 +270,6 @@ def index_generated_doc(
     return doc_id, len(chunks)
 
 
-def _cleanup_missing_docs(conn) -> int:
-    rows = conn.execute(
-        "SELECT id, path FROM knowledge_docs WHERE doc_type = 'local_doc'"
-    ).fetchall()
-    removed = 0
-    for row in rows:
-        if Path(row["path"]).exists():
-            continue
-        delete_doc_index(conn, int(row["id"]))
-        removed += 1
-    return removed
-
-
 def scan(
     config: dict[str, Any] | None = None,
     db_path: Path | None = None,
@@ -306,44 +293,70 @@ def scan(
     max_bytes = int(cfg["max_file_size_mb"] * 1024 * 1024)
     now = now_iso()
     db.init_db(db_path)
+
+    # 先在只读快照里拿到已有索引状态，随后把耗时解析全部放在事务之外完成
+    with db.session(db_path) as conn:
+        existing_rows = {
+            row["path"]: row
+            for row in conn.execute(
+                "SELECT id, path, doc_type, mtime, file_size FROM knowledge_docs"
+            ).fetchall()
+        }
+
+    planned: list[tuple[Path, str, os.stat_result, list[dict[str, str]], bool]] = []
+    for file_path in _iter_candidate_files(
+        cfg["local_roots"],
+        cfg["allowed_exts"],
+        cfg["ignore_dirs"],
+    ):
+        path_str = normalize_path(file_path)
+        try:
+            file_stat = file_path.stat()
+        except OSError:
+            continue
+        if file_stat.st_size > max_bytes:
+            logger.warning(
+                "跳过超限文档（%.2f MB > %.2f MB）：%s",
+                file_stat.st_size / 1024 / 1024,
+                cfg["max_file_size_mb"],
+                path_str,
+            )
+            stats["skipped"] += 1
+            continue
+        existing = existing_rows.get(path_str)
+        if (
+            existing is not None
+            and float(existing["mtime"]) == file_stat.st_mtime
+            and int(existing["file_size"]) == file_stat.st_size
+        ):
+            stats["skipped"] += 1
+            continue
+        try:
+            chunks = extract_chunks(file_path, cfg["chunk_size"])
+        except Exception as exc:  # 单文件损坏不阻塞整批扫描
+            logger.warning("抽取文档失败 %s: %s", path_str, exc)
+            stats["failed"] += 1
+            continue
+        planned.append((file_path, path_str, file_stat, chunks, existing is not None))
+
+    planned_paths = {item[1] for item in planned}
+    missing_ids = [
+        int(row["id"])
+        for row in existing_rows.values()
+        if row["doc_type"] == "local_doc"
+        and row["path"] not in planned_paths
+        and not Path(row["path"]).exists()
+    ]
+
+    # 解析完成后开启短写事务批量落库，避免长时间阻塞剪贴板等其他写入
     with db.session(db_path) as conn:
         with db.transaction(conn):
-            for file_path in _iter_candidate_files(
-                cfg["local_roots"],
-                cfg["allowed_exts"],
-                cfg["ignore_dirs"],
-            ):
-                path_str = normalize_path(file_path)
-                try:
-                    file_stat = file_path.stat()
-                except OSError:
-                    continue
-                if file_stat.st_size > max_bytes:
-                    logger.warning(
-                        "跳过超限文档（%.2f MB > %.2f MB）：%s",
-                        file_stat.st_size / 1024 / 1024,
-                        cfg["max_file_size_mb"],
-                        path_str,
-                    )
-                    stats["skipped"] += 1
-                    continue
-                existing = conn.execute(
-                    "SELECT id, mtime, file_size FROM knowledge_docs WHERE path = ?",
+            for file_path, path_str, file_stat, chunks, had_existing in planned:
+                current = conn.execute(
+                    "SELECT id FROM knowledge_docs WHERE path = ?",
                     (path_str,),
                 ).fetchone()
-                if (
-                    existing is not None
-                    and float(existing["mtime"]) == file_stat.st_mtime
-                    and int(existing["file_size"]) == file_stat.st_size
-                ):
-                    stats["skipped"] += 1
-                    continue
-                try:
-                    chunks = extract_chunks(file_path, cfg["chunk_size"])
-                except Exception as exc:  # 单文件损坏不阻塞整批扫描
-                    logger.warning("抽取文档失败 %s: %s", path_str, exc)
-                    stats["failed"] += 1
-                    continue
+                current_id = int(current["id"]) if current is not None else None
                 chunk_count = _index_local_file(
                     conn,
                     file_path,
@@ -351,13 +364,15 @@ def scan(
                     file_stat,
                     chunks,
                     now,
-                    int(existing["id"]) if existing is not None else None,
+                    current_id,
                 )
                 stats["chunks_indexed"] += chunk_count
-                if existing is None:
-                    stats["added"] += 1
-                else:
+                if had_existing or current_id is not None:
                     stats["updated"] += 1
-            stats["removed"] = _cleanup_missing_docs(conn)
+                else:
+                    stats["added"] += 1
+            for doc_id in missing_ids:
+                delete_doc_index(conn, doc_id)
+            stats["removed"] = len(missing_ids)
     stats["duration_ms"] = round((time.perf_counter() - started_at) * 1000, 2)
     return stats

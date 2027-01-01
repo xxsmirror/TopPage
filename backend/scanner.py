@@ -170,10 +170,16 @@ def _upsert_project(
     else:
         project_id = int(row["id"])
         merged_conda = conda_env if conda_env else row["conda_env"]
-        conn.execute(
-            "UPDATE projects SET name = ?, conda_env = ?, git_branch = ?, updated_at = ? WHERE id = ?",
-            (project_dir.name, merged_conda, git_branch, now, project_id),
-        )
+        merged_branch = git_branch if git_branch else row["git_branch"]
+        # 保留用户自定义的项目名；仅扫描字段实际变化时才落库并刷新 updated_at
+        if (
+            merged_conda != row["conda_env"]
+            or merged_branch != row["git_branch"]
+        ):
+            conn.execute(
+                "UPDATE projects SET conda_env = ?, git_branch = ?, updated_at = ? WHERE id = ?",
+                (merged_conda, merged_branch, now, project_id),
+            )
         created = False
     sync_project_fts(conn, project_id)
     return project_id, created

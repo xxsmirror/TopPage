@@ -59,6 +59,38 @@ def _slot_payload(conn) -> list[dict]:
     return payload
 
 
+def _strip_sub_action_refs(
+    conn,
+    project_id: int,
+    exclude_ids: set[int],
+    now: str,
+) -> None:
+    """清理其他活跃槽位 sub_actions 中指向已入槽项目的悬空引用。"""
+    rows = conn.execute(
+        "SELECT id, sub_actions FROM projects WHERE status = 'active'"
+    ).fetchall()
+    for row in rows:
+        row_id = int(row["id"])
+        if row_id in exclude_ids:
+            continue
+        actions = parse_sub_actions(row["sub_actions"])
+        filtered = [
+            item
+            for item in actions
+            if not (
+                isinstance(item, dict)
+                and str(item.get("project_id")) == str(project_id)
+            )
+        ]
+        if len(filtered) == len(actions):
+            continue
+        conn.execute(
+            "UPDATE projects SET sub_actions = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(filtered, ensure_ascii=False), now, row_id),
+        )
+        sync_project_fts(conn, row_id)
+
+
 def _slot_summaries(conn) -> list[dict]:
     by_slot = _active_by_slot(conn)
     summaries = []
@@ -126,6 +158,7 @@ def _promote(conn, payload: PromoteRequest) -> dict:
             "UPDATE projects SET status = 'cold', slot_index = NULL, updated_at = ? WHERE id = ?",
             (now, project["id"]),
         )
+        _strip_sub_action_refs(conn, int(project["id"]), {int(occupant["id"])}, now)
         sync_project_fts(conn, occupant["id"])
         sync_project_fts(conn, project["id"])
         updated = conn.execute(
@@ -174,6 +207,7 @@ def _promote(conn, payload: PromoteRequest) -> dict:
         """,
         (target, now, now, project["id"]),
     )
+    _strip_sub_action_refs(conn, int(project["id"]), {int(project["id"])}, now)
     sync_project_fts(conn, project["id"])
     if demoted_id is not None:
         sync_project_fts(conn, demoted_id)

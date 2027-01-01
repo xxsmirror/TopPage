@@ -961,6 +961,8 @@ async def compare(
     clean_urls = validate_compare_urls(urls)
     focus_text = (focus or "").strip()
     cfg = get_web_search_config(config)
+    if not cfg["enabled"]:
+        raise WebSearchError("联网搜索已在 config.yaml 中关闭")
 
     owns_client = http_client is None
     client = http_client if http_client is not None else create_async_client(cfg["proxy"])

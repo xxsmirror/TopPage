@@ -150,7 +150,7 @@ class FakeStream:
 
 
 def test_config_contains_slice6_voice_section():
-    cfg = load_config()
+    cfg = make_config()
     voice_cfg = cfg["voice"]
     assert voice_cfg["enabled"] is True
     assert voice_cfg["hotkey_record"] == "alt+r"
@@ -664,9 +664,10 @@ def test_status_exposes_voice_readiness_without_leaking_keys(client, monkeypatch
     assert "fast-key-123" not in text
 
 
-def test_desktop_reads_voice_hotkey_config():
+def test_desktop_reads_voice_hotkey_config(monkeypatch):
     from backend import desktop
 
+    monkeypatch.setattr(desktop, "load_config", lambda: make_config())
     modifiers, vk = desktop.parse_hotkey("alt+r")
     assert modifiers == desktop.MOD_ALT
     assert vk == ord("R")
@@ -694,9 +695,10 @@ def test_tray_radio_action_is_accepted_by_pystray():
     assert item.checked is True
 
 
-def test_close_only_hides_when_tray_is_ready():
+def test_close_only_hides_when_tray_is_ready(monkeypatch):
     from backend import desktop
 
+    monkeypatch.setattr(desktop, "load_config", lambda: make_config())
     shell = desktop.DesktopShell()
     assert shell._tray_ready is False
     # 托盘未就绪时允许关闭，避免窗口隐藏后无法找回

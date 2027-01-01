@@ -765,6 +765,22 @@ class DesktopShell:
             stop_event.set()
 
     # ------------------------------------------------------------------ 全局热键
+    @staticmethod
+    def _parse_optional_hotkey(
+        raw: str,
+        enabled: bool,
+        label: str,
+    ) -> tuple[str, int, int] | None:
+        name = (raw or "").strip()
+        if not name or not enabled:
+            return None
+        try:
+            modifiers, vk = parse_hotkey(name)
+        except ValueError:
+            logger.warning("忽略无效的%s配置: %s", label, name)
+            return None
+        return (name, modifiers, vk)
+
     def _start_hotkey(self) -> None:
         if sys.platform != "win32":
             logger.warning("全局热键仅支持 Windows，当前平台已跳过")
@@ -779,35 +795,33 @@ class DesktopShell:
             try:
                 modifiers, vk = parse_hotkey(name)
             except ValueError:
-                logger.warning("忽略无效的热键配置: %s", name)
+                logger.warning("忽略无效的主热键配置: %s", name)
                 continue
             candidates.append((name, modifiers, vk))
-        clean_candidate: tuple[str, int, int] | None = None
-        clean_name = (self.hotkey_clean_paste or "").strip()
-        if clean_name and self.clipboard_enabled:
-            try:
-                clean_modifiers, clean_vk = parse_hotkey(clean_name)
-                clean_candidate = (clean_name, clean_modifiers, clean_vk)
-            except ValueError:
-                logger.warning("忽略无效的剪贴板热键配置: %s", clean_name)
-        screenshot_candidate: tuple[str, int, int] | None = None
-        capture_name = (self.hotkey_capture or "").strip()
-        if capture_name and self.screenshot_enabled:
-            try:
-                capture_modifiers, capture_vk = parse_hotkey(capture_name)
-                screenshot_candidate = (capture_name, capture_modifiers, capture_vk)
-            except ValueError:
-                logger.warning("忽略无效的截图热键配置: %s", capture_name)
-        voice_candidate: tuple[str, int, int] | None = None
-        record_name = (self.hotkey_record or "").strip()
-        if record_name and self.voice_enabled:
-            try:
-                record_modifiers, record_vk = parse_hotkey(record_name)
-                voice_candidate = (record_name, record_modifiers, record_vk)
-            except ValueError:
-                logger.warning("忽略无效的语音热键配置: %s", record_name)
+        clean_candidate = self._parse_optional_hotkey(
+            self.hotkey_clean_paste,
+            self.clipboard_enabled,
+            "剪贴板热键",
+        )
+        screenshot_candidate = self._parse_optional_hotkey(
+            self.hotkey_capture,
+            self.screenshot_enabled,
+            "截图热键",
+        )
+        voice_candidate = self._parse_optional_hotkey(
+            self.hotkey_record,
+            self.voice_enabled,
+            "语音热键",
+        )
         if not candidates:
-            logger.warning("未配置可用的全局热键")
+            logger.warning("未配置可用的主热键，剪贴板/截图/语音热键仍将独立尝试注册")
+        if (
+            not candidates
+            and clean_candidate is None
+            and screenshot_candidate is None
+            and voice_candidate is None
+        ):
+            logger.warning("未配置任何可用的全局热键")
             return
         threading.Thread(
             target=self._hotkey_loop,
@@ -845,52 +859,52 @@ class DesktopShell:
         kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 
         self._hotkey_thread_id = int(kernel32.GetCurrentThreadId())
+
+        def try_register(
+            hotkey_id: int,
+            candidate: tuple[str, int, int],
+            label: str,
+        ) -> bool:
+            name, modifiers, vk = candidate
+            try:
+                if user32.RegisterHotKey(
+                    None,
+                    hotkey_id,
+                    modifiers | MOD_NOREPEAT,
+                    vk,
+                ):
+                    logger.info("%s已生效: %s", label, name)
+                    return True
+                logger.warning("%s注册失败（可能被占用）: %s", label, name)
+            except Exception:
+                logger.exception("%s注册异常: %s", label, name)
+            return False
+
         registered = False
         for name, modifiers, vk in candidates:
-            if user32.RegisterHotKey(None, HOTKEY_ID, modifiers | MOD_NOREPEAT, vk):
-                logger.info("全局热键已生效: %s", name)
-                registered = True
-                break
+            try:
+                if user32.RegisterHotKey(None, HOTKEY_ID, modifiers | MOD_NOREPEAT, vk):
+                    logger.info("全局热键已生效: %s", name)
+                    registered = True
+                    break
+            except Exception:
+                logger.exception("全局热键注册异常: %s", name)
             logger.warning("全局热键注册失败（可能被占用）: %s，尝试下一个备用热键", name)
-        clean_registered = False
-        if clean_candidate is not None:
-            name, modifiers, vk = clean_candidate
-            if user32.RegisterHotKey(
-                None,
-                CLEAN_HOTKEY_ID,
-                modifiers | MOD_NOREPEAT,
-                vk,
-            ):
-                logger.info("剪贴板清洗热键已生效: %s", name)
-                clean_registered = True
-            else:
-                logger.warning("剪贴板清洗热键注册失败（可能被占用）: %s", name)
-        screenshot_registered = False
-        if screenshot_candidate is not None:
-            name, modifiers, vk = screenshot_candidate
-            if user32.RegisterHotKey(
-                None,
-                SCREENSHOT_HOTKEY_ID,
-                modifiers | MOD_NOREPEAT,
-                vk,
-            ):
-                logger.info("截图识别热键已生效: %s", name)
-                screenshot_registered = True
-            else:
-                logger.warning("截图识别热键注册失败（可能被占用）: %s", name)
-        voice_registered = False
-        if voice_candidate is not None:
-            name, modifiers, vk = voice_candidate
-            if user32.RegisterHotKey(
-                None,
-                VOICE_HOTKEY_ID,
-                modifiers | MOD_NOREPEAT,
-                vk,
-            ):
-                logger.info("语音输入热键已生效: %s", name)
-                voice_registered = True
-            else:
-                logger.warning("语音输入热键注册失败（可能被占用）: %s", name)
+        clean_registered = (
+            try_register(CLEAN_HOTKEY_ID, clean_candidate, "剪贴板清洗热键")
+            if clean_candidate is not None
+            else False
+        )
+        screenshot_registered = (
+            try_register(SCREENSHOT_HOTKEY_ID, screenshot_candidate, "截图识别热键")
+            if screenshot_candidate is not None
+            else False
+        )
+        voice_registered = (
+            try_register(VOICE_HOTKEY_ID, voice_candidate, "语音输入热键")
+            if voice_candidate is not None
+            else False
+        )
         if (
             not registered
             and not clean_registered

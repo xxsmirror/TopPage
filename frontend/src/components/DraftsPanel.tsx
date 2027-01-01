@@ -8,6 +8,7 @@ interface DraftsPanelProps {
   notes: Note[];
   clipboardOpen: boolean;
   onOpenClipboard: () => void;
+  onOpenDrafts: () => void;
   onRefresh: () => Promise<void> | void;
   onFeedback: (message: string) => void;
 }
@@ -52,6 +53,7 @@ export default function DraftsPanel({
   notes,
   clipboardOpen,
   onOpenClipboard,
+  onOpenDrafts,
   onRefresh,
   onFeedback,
 }: DraftsPanelProps) {
@@ -143,7 +145,12 @@ export default function DraftsPanel({
           <div className="flex shrink-0 items-center gap-0.5 rounded border border-line bg-inset p-0.5">
             <button
               type="button"
-              className="rounded border border-accent bg-card px-2 py-0.5 text-xs font-semibold text-ink"
+              onClick={onOpenDrafts}
+              className={`rounded border px-2 py-0.5 text-xs font-semibold ${
+                clipboardOpen
+                  ? "border-transparent text-muted hover:text-ink"
+                  : "border-accent bg-card text-ink"
+              }`}
             >
               随手便签
             </button>

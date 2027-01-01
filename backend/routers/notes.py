@@ -10,6 +10,8 @@ from ..utils import normalize_path, now_iso, serialize_note
 
 router = APIRouter(prefix="/api/notes", tags=["notes"])
 
+MAX_TXT_FILE_BYTES = 5 * 1024 * 1024
+
 
 class NoteCreate(BaseModel):
     project_id: int | None = None
@@ -148,11 +150,19 @@ def import_txt(payload: ImportTxtRequest):
         raise HTTPException(status_code=400, detail="未找到可导入的 .txt 文件")
     now = now_iso()
     created: list[dict] = []
+    skipped = 0
     with db.session() as conn:
         if payload.project_id is not None:
             _ensure_project(conn, payload.project_id)
         with db.transaction(conn):
             for file_path in files:
+                try:
+                    if file_path.stat().st_size > MAX_TXT_FILE_BYTES:
+                        skipped += 1
+                        continue
+                except OSError:
+                    skipped += 1
+                    continue
                 content = _read_txt(file_path)
                 title = file_path.stem
                 cursor = conn.execute(
@@ -171,7 +181,7 @@ def import_txt(payload: ImportTxtRequest):
                     (note_id,),
                 ).fetchone()
                 created.append(serialize_note(row))
-    return {"imported": len(created), "notes": created}
+    return {"imported": len(created), "skipped": skipped, "notes": created}
 
 
 @router.get("/{note_id}")

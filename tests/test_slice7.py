@@ -45,18 +45,16 @@ def create_docx(path) -> None:
     document.save(str(path))
 
 
-def test_config_contains_slice7_knowledge_section():
-    from backend.config import load_config
-
-    cfg = load_config()
-    knowledge = cfg["knowledge"]
-    assert knowledge["enabled"] is True
-    assert isinstance(knowledge["local_roots"], list)
-    assert knowledge["allowed_exts"] == [".md", ".txt", ".pdf", ".docx"]
-    assert "node_modules" in knowledge["ignore_dirs"]
-    assert knowledge["max_file_size_mb"] == 20
-    assert knowledge["chunk_size"] == 1200
-    assert knowledge["reports_dir"] == "data/reports"
+def test_config_contains_slice7_knowledge_section(tmp_path):
+    cfg = make_config(tmp_path / "docs")
+    resolved = doc_indexer.get_knowledge_config(cfg)
+    assert resolved["enabled"] is True
+    assert resolved["local_roots"] == [str(tmp_path / "docs")]
+    assert resolved["allowed_exts"] == {".md", ".txt", ".pdf", ".docx"}
+    assert "node_modules" in resolved["ignore_dirs"]
+    assert resolved["max_file_size_mb"] == 20
+    assert resolved["chunk_size"] == 1200
+    assert resolved["reports_dir"] == "data/reports"
 
 
 def test_extract_chunks_routes_all_supported_formats(tmp_path):

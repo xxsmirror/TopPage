@@ -229,7 +229,9 @@ export default function ColdDrawer({
   const [coldProjects, setColdProjects] = useState<Project[]>([]);
   const [condaEnvs, setCondaEnvs] = useState<CondaEnv[]>([]);
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDoc[]>([]);
-  const [docTypeFilter, setDocTypeFilter] = useState<"" | "local_doc" | "web_report">("");
+  const [docTypeFilter, setDocTypeFilter] = useState<
+    "" | "local_doc" | "web_report" | "web_compare"
+  >("");
   const [knowledgeBusyId, setKnowledgeBusyId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [copiedEnv, setCopiedEnv] = useState<string | null>(null);
@@ -455,6 +457,7 @@ export default function ColdDrawer({
                     { value: "", label: "全部" },
                     { value: "local_doc", label: "本地文档" },
                     { value: "web_report", label: "调研报告" },
+                    { value: "web_compare", label: "网页对比" },
                   ] as const
                 ).map((option) => (
                   <button

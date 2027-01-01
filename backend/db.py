@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS indexed_files (
 
 -- 5. 统一全文检索引擎（内置 trigram，免重型分词依赖）
 CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
-    entity_type,    -- project | note | file | conda | clipboard
+    entity_type,    -- project | note | file | conda | clipboard | doc_chunk
     entity_id,
     title,
     body,

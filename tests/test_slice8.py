@@ -118,17 +118,15 @@ def run_with_async_client(handler, coro_factory):
     return asyncio.run(runner())
 
 
-def test_config_contains_slice8_web_search_section():
-    from backend.config import load_config
-
-    cfg = load_config()
-    web_cfg = cfg["web_search"]
-    assert web_cfg["enabled"] is True
-    assert web_cfg["provider"] == "tavily"
-    assert web_cfg["api_key"] == "${TOPPAGE_SEARCH_KEY}"
-    assert web_cfg["fetch_timeout_s"] == 3.0
-    assert web_cfg["max_fetch_pages"] == 5
-    channels = web_cfg["channels"]
+def test_web_search_config_parses_channels(tmp_path):
+    cfg = make_config(tmp_path)
+    resolved = web_search.get_web_search_config(cfg)
+    assert resolved["enabled"] is True
+    assert resolved["provider"] == "searxng"
+    assert resolved["endpoint"] == "http://searx.test/search"
+    assert resolved["fetch_timeout_s"] == 0.05
+    assert resolved["max_fetch_pages"] == 5
+    channels = resolved["channels"]
     assert set(channels) == {"default", "tech", "deep_read"}
     assert channels["default"]["label"] == "通用过滤"
     assert channels["default"]["rewrite_en"] is False

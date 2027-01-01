@@ -14,7 +14,7 @@ mimetypes.add_type("application/javascript", ".mjs")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("image/svg+xml", ".svg")
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -39,14 +39,55 @@ logger = logging.getLogger("toppage.app")
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 STARTUP_SYNC_DELAY_S = 1.5
 STARTUP_SYNC_DISABLE_ENV = "TOPPAGE_DISABLE_STARTUP_SYNC"
+ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
+
+_sync_lock = threading.Lock()
+
+
+def _empty_project_stats() -> dict[str, Any]:
+    return {
+        "projects_scanned": 0,
+        "projects_created": 0,
+        "projects_updated": 0,
+        "files_indexed": 0,
+        "files_skipped": 0,
+        "files_removed": 0,
+        "conda_envs": 0,
+    }
+
+
+def _empty_knowledge_stats() -> dict[str, Any]:
+    return {
+        "added": 0,
+        "updated": 0,
+        "skipped": 0,
+        "removed": 0,
+        "chunks_indexed": 0,
+        "failed": 0,
+        "duration_ms": 0.0,
+    }
 
 
 def run_sync(config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """统一同步入口：依次执行项目/Conda 扫描与知识库增量扫描。"""
-    cfg = config if config is not None else load_config()
-    project_stats = scanner.scan(config=cfg)
-    knowledge_stats = doc_indexer.scan(config=cfg)
-    return {"projects": project_stats, "knowledge": knowledge_stats}
+    """统一同步入口：进程内互斥，避免启动后台同步与手动同步并发撞车。"""
+    if not _sync_lock.acquire(blocking=False):
+        logger.info("已有同步任务正在执行，跳过本次重复触发")
+        return {
+            "skipped": True,
+            "projects": _empty_project_stats(),
+            "knowledge": _empty_knowledge_stats(),
+        }
+    try:
+        cfg = config if config is not None else load_config()
+        project_stats = scanner.scan(config=cfg)
+        knowledge_stats = doc_indexer.scan(config=cfg)
+        return {
+            "skipped": False,
+            "projects": project_stats,
+            "knowledge": knowledge_stats,
+        }
+    finally:
+        _sync_lock.release()
 
 
 def _run_startup_sync() -> None:
@@ -76,7 +117,24 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="TopPage", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="TopPage", version="3.0.1", lifespan=lifespan)
+
+
+def _is_allowed_host(host_header: str | None) -> bool:
+    host = (host_header or "").strip().lower()
+    if not host or host.startswith("["):
+        return False
+    hostname = host.split(":", 1)[0]
+    return hostname in ALLOWED_HOSTS
+
+
+@app.middleware("http")
+async def validate_host(request: Request, call_next):
+    """仅放行本机 Host，防范浏览器 DNS Rebinding 访问本地控制台。"""
+    if not _is_allowed_host(request.headers.get("host")):
+        return JSONResponse(status_code=403, content={"detail": "仅允许从本机访问 TopPage"})
+    return await call_next(request)
+
 
 app.include_router(slots.router)
 app.include_router(projects.router)

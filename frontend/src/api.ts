@@ -7,14 +7,12 @@ import type {
   ConflictDetail,
   ImportTxtResult,
   KnowledgeDoc,
-  KnowledgeScanStats,
   LaunchAction,
   LaunchResult,
   Note,
   PluginsStatus,
   Project,
   SavedReportResult,
-  ScanStats,
   ScreenshotMode,
   ScreenshotTriggerResult,
   SearchResponse,
@@ -136,10 +134,6 @@ export function updateProject(
   });
 }
 
-export function scanProjects(): Promise<ScanStats> {
-  return request<ScanStats>("/api/projects/scan", { method: "POST" });
-}
-
 export function syncAll(): Promise<SyncResponse> {
   return request<SyncResponse>("/api/sync", { method: "POST" });
 }
@@ -159,10 +153,6 @@ export function searchEntities(
     params.set("scope", scope);
   }
   return request<SearchResponse>(`/api/search?${params.toString()}`, { signal });
-}
-
-export function scanKnowledge(): Promise<KnowledgeScanStats> {
-  return request<KnowledgeScanStats>("/api/knowledge/scan", { method: "POST" });
 }
 
 export function fetchKnowledgeDocs(
